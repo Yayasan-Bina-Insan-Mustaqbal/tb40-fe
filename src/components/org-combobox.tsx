@@ -3,11 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button'
 import { ChevronsUpDown, Check, Search, Building2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-interface Org {
-  id: number
-  name: string
-}
+import { orgs } from '@/lib/orgs'
 
 interface OrgComboboxProps {
   value: string
@@ -28,22 +24,8 @@ export function OrgCombobox({
   className,
 }: OrgComboboxProps) {
   const [open, setOpen] = useState(false)
-  const [orgs, setOrgs] = useState<Org[]>([])
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    setLoading(true)
-    // Default list of organizations
-    const defaultOrgs: Org[] = [
-      { id: 1, name: 'Yayasan Bina Insan Mustaqbal' },
-      { id: 2, name: 'Universitas Indonesia' },
-      { id: 3, name: 'Institut Teknologi Bandung' },
-    ]
-    setOrgs(defaultOrgs)
-    setLoading(false)
-  }, [])
 
   useEffect(() => {
     if (open) {
@@ -131,9 +113,7 @@ export function OrgCombobox({
         </div>
 
         <div className="max-h-56 overflow-y-auto py-1">
-          {loading ? (
-            <div className="px-3 py-4 text-center text-xs text-muted-foreground">Memuat daftar...</div>
-          ) : filtered.length === 0 ? (
+          {filtered.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-muted-foreground">
               {allowFreeText && search.trim() ? (
                 <button
@@ -153,7 +133,7 @@ export function OrgCombobox({
             <>
               {filtered.map((org) => (
                 <button
-                  key={org.id}
+                  key={org.slug}
                   type="button"
                   onClick={() => handleSelect(org.name)}
                   className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted"

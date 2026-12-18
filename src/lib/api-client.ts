@@ -10,8 +10,8 @@ const API_BASE_URL = typeof window === 'undefined'
  * Normalize raw API response to ensure `result` key is always present.
  * Backend sends `result` (primary) and `results` (back-compat); this ensures FE always reads `result`.
  */
-export function normalizeSubmissionPayload(raw: Record<string, any>): Record<string, any> {
-  if (!raw || typeof raw !== 'object') return raw
+export function normalizeSubmissionPayload(raw: Record<string, any> | null): Record<string, any> {
+  if (!raw || typeof raw !== 'object') return {}
   const normalized = { ...raw }
   // Normalize result/results dual key
   if (normalized.result === undefined && normalized.results !== undefined) {
@@ -70,9 +70,9 @@ export async function createSubmission(payload: SubmissionPayload = { is_anonymo
 /**
  * Fetch a submission state by ID
  */
-export async function getSubmission(submissionId: string) {
+export async function getSubmission(submissionId: string, signal?: AbortSignal) {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/v0.3/submissions/${encodeURIComponent(submissionId)}`)
+    const res = await fetch(`${API_BASE_URL}/api/v0.3/submissions/${encodeURIComponent(submissionId)}`, { signal })
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}))
       console.error(`getSubmission ${submissionId} HTTP ${res.status}:`, errBody)
@@ -80,6 +80,7 @@ export async function getSubmission(submissionId: string) {
     }
     return normalizeSubmissionPayload(await res.json())
   } catch (error) {
+    if (signal?.aborted) throw error
     console.error(`Failed to fetch submission ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }
   }
@@ -167,7 +168,7 @@ export async function getShareResult(submissionId: string) {
 /**
  * Fetch dynamic question schema for assessment version
  */
-export async function getSchema(type: 'tb40' | 'tb40anak' = 'tb40', isObserver: boolean = false, subjectName: string = '') {
+export async function getSchema(type: 'tb40' | 'tb40anak' = 'tb40', isObserver: boolean = false, subjectName: string = '', signal?: AbortSignal) {
   try {
     const params = new URLSearchParams()
     if (isObserver) params.set('is_observer', 'true')
@@ -175,9 +176,10 @@ export async function getSchema(type: 'tb40' | 'tb40anak' = 'tb40', isObserver: 
     const qs = params.toString()
     const url = `${API_BASE_URL}/api/v0.3/${type}/schema${qs ? '?' + qs : ''}`
 
-    const res = await fetch(url)
+    const res = await fetch(url, { signal })
     return await res.json()
   } catch (error) {
+    if (signal?.aborted) throw error
     console.error(`Failed to fetch schema for ${type}:`, error)
     return { success: false, error: 'Network connection failed' }
   }

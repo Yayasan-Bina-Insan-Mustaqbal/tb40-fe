@@ -1,0 +1,51 @@
+import { findOrg } from './orgs'
+
+const ACTIVE = 'tb40_active_submission_id'
+const OWNED = 'tb40_my_submission_ids'
+const orgKey = (id: string) => `tb40_submission_org:${id}`
+
+function ownedIds(): string[] {
+  const raw = localStorage.getItem(OWNED)
+  // Only the old format lacks an ownership list. Never import a later stray active ID.
+  if (raw === null) {
+    const legacy = localStorage.getItem(ACTIVE)
+    const ids = legacy ? [legacy] : []
+    localStorage.setItem(OWNED, JSON.stringify(ids))
+    return ids
+  }
+  try {
+    const ids: unknown = JSON.parse(raw)
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && !!id) : []
+  } catch (error) {
+    console.warn('Daftar sesi tersimpan tidak valid.', error)
+    return []
+  }
+}
+
+export function rememberSubmission(id: string, org?: string) {
+  const ids = ownedIds()
+  if (!ids.includes(id)) localStorage.setItem(OWNED, JSON.stringify([...ids, id]))
+  const knownOrg = findOrg(org)
+  if (knownOrg) localStorage.setItem(orgKey(id), knownOrg.slug)
+  localStorage.setItem(ACTIVE, id)
+}
+
+export function clearActiveSubmission(id: string) {
+  if (localStorage.getItem(ACTIVE) === id) localStorage.removeItem(ACTIVE)
+}
+
+export function browserSession(requestedId?: string) {
+  try {
+    const ids = new Set(ownedIds())
+    const active = localStorage.getItem(ACTIVE)
+    const activeId = active && ids.has(active) ? active : null
+    const id = requestedId ?? activeId
+    const ownedId = id && ids.has(id) ? id : null
+    const org = ownedId ? findOrg(localStorage.getItem(orgKey(ownedId)))?.slug : undefined
+    return { activeId, ownedId, org }
+  } catch (error) {
+    // Public reports remain readable when browser storage is disabled.
+    console.warn('Penyimpanan sesi tidak tersedia.', error)
+    return { activeId: null, ownedId: null, org: undefined }
+  }
+}

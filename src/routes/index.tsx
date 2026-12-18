@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { findOrg } from '@/lib/orgs'
+import { browserSession, clearActiveSubmission, rememberSubmission } from '@/lib/submission-session'
 import { Button } from '@/components/ui/button'
 import { createSubmission, getSubmission } from '@/lib/api-client'
 import {
@@ -16,10 +18,16 @@ import {
 } from 'lucide-react'
 import { ModeToggle } from '@/components/mode-toggle'
 
-export const Route = createFileRoute('/')({ component: LandingPage })
+export const Route = createFileRoute('/')({
+  component: LandingPage,
+  validateSearch: (search: Record<string, unknown>): { org?: string } => ({
+    org: findOrg(search.org)?.slug,
+  }),
+})
 
 function LandingPage() {
   const navigate = useNavigate()
+  const { org } = Route.useSearch()
   const [loadingType, setLoadingType] = useState<'tb40' | 'tb40anak' | null>(null)
   const [activeSession, setActiveSession] = useState<{ id: string; type: string; current_tier: string } | null>(null)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -28,17 +36,17 @@ function LandingPage() {
   useEffect(() => {
     async function checkActiveSession() {
       try {
-        const savedId = localStorage.getItem('tb40_active_submission_id')
+        const savedId = browserSession().activeId
         if (savedId) {
           const res = await getSubmission(savedId)
-          if (res && res.id && res.status !== 'complete') {
+          if (res.id === savedId && res.status !== 'complete' && browserSession().activeId === savedId) {
             setActiveSession({
               id: res.id,
               type: res.type || 'tb40',
               current_tier: res.current_tier || 'tier_1',
             })
-          } else {
-            localStorage.removeItem('tb40_active_submission_id')
+          } else if (res.status === 404 || (res.id === savedId && res.status === 'complete')) {
+            clearActiveSubmission(savedId)
           }
         }
       } catch (err) {
@@ -66,10 +74,16 @@ function LandingPage() {
     setLoadingType(type)
     setConfirmModalOpen(false)
     try {
-      const res = await createSubmission({ is_anonymous: true, type })
-      if (res && res.id) {
-        localStorage.setItem('tb40_active_submission_id', res.id)
-        window.location.href = `/test?id=${res.id}`
+      const res = await createSubmission({ is_anonymous: true, type, org_id: org })
+      if (typeof res?.id === 'string' && res.id) {
+        try {
+          rememberSubmission(res.id, org)
+        } catch (error) {
+          console.error('Gagal menyimpan sesi tes.', error)
+          alert('Sesi tidak dapat disimpan. Izinkan penyimpanan di peramban kamu lalu coba lagi.')
+          return
+        }
+        window.location.href = `/test?id=${encodeURIComponent(res.id)}`
       } else {
         alert('Gagal memulai tes. Silakan pastikan server API berjalan.')
       }

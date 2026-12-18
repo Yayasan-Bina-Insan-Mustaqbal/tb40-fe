@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback, createContext, useContext } from 'react'
-import { createFileRoute, Outlet, useNavigate } from '@tanstack/react-router'
+import { useState, useEffect, useRef, createContext, useContext } from 'react'
+import { createFileRoute, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -20,6 +20,7 @@ import {
   User,
 } from 'lucide-react'
 import { getSubmission, updateProfile, getSchema } from '@/lib/api-client'
+import { browserSession, clearActiveSubmission } from '@/lib/submission-session'
 import { ModeToggle } from '@/components/mode-toggle'
 
 export interface WizardSubmission {
@@ -74,15 +75,21 @@ export function useWizardContext() {
 export const Route = createFileRoute('/test')({
   component: TestLayout,
   validateSearch: (search: Record<string, unknown>): { id?: string } => {
-    return { id: search.id as string | undefined }
+    return { id: search.id === undefined ? undefined : typeof search.id === 'string' ? search.id : '' }
   },
 })
 
 function TestLayout() {
-  const navigate = useNavigate()
-  const { id: submissionIdParam } = Route.useSearch()
+  const { id } = Route.useSearch()
+  return <TestSession key={JSON.stringify([id])} requestedId={id} />
+}
 
-  const [submissionId, setSubmissionId] = useState<string | null>(submissionIdParam || null)
+function TestSession({ requestedId }: { requestedId?: string }) {
+  const navigate = useNavigate()
+  const isTestRoot = useRouterState({ select: (state) => state.location.pathname === '/test' })
+  const [foreignSession, setForeignSession] = useState(false)
+
+  const [submissionId, setSubmissionId] = useState<string | null>(null)
   const [submission, setSubmission] = useState<WizardSubmission | null>(null)
   const [schema, setSchema] = useState<any>(null)
   const [loading, setLoading] = useState(true)
@@ -103,48 +110,53 @@ function TestLayout() {
   const currentTier = submission?.next_tier || submission?.current_tier || 'tier_1'
   const isComplete = submission?.status === 'complete'
 
-  const loadSubmissionData = useCallback(async (idToLoad: string) => {
-    setLoading(true)
-    setErrorMsg(null)
-    try {
-      const data = await getSubmission(idToLoad)
-      if (data.id) {
-        setSubmission(data)
-        setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
-        setIsOffline(false)
-        sequenceNumberRef.current = data.sequence_number || 0
-        localStorage.setItem('tb40_active_submission_id', data.id)
+  useEffect(() => {
+    if (isComplete && submissionId) clearActiveSubmission(submissionId)
+  }, [isComplete, submissionId])
 
+  useEffect(() => {
+    const { ownedId } = browserSession(requestedId)
+    if (!ownedId) {
+      setLoading(false)
+      if (requestedId) setForeignSession(true)
+      else setErrorMsg('Tidak ada ID sesi tes. Silakan mulai tes dari halaman utama.')
+      return
+    }
+
+    const controller = new AbortController()
+    async function loadSubmissionData(id: string) {
+      try {
+        const data = await getSubmission(id, controller.signal)
+        controller.signal.throwIfAborted()
+        if (data.id !== id) {
+          setErrorMsg('Sesi tes tidak ditemukan atau telah kedaluwarsa.')
+          return
+        }
         const schemaData = await getSchema(
           data.type || 'tb40',
           Boolean(data.is_observer),
-          data.subject_name || ''
+          data.subject_name || '',
+          controller.signal,
         )
+        controller.signal.throwIfAborted()
+        setSubmissionId(id)
+        setSubmission(data)
+        setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
+        sequenceNumberRef.current = data.sequence_number || 0
         if (schemaData) setSchema(schemaData)
-
         if (data.next_tier === 'profile_required') setProfileModalOpen(true)
-      } else {
-        setErrorMsg('Sesi tes tidak ditemukan atau telah kedaluwarsa.')
+      } catch (err) {
+        if (controller.signal.aborted) return
+        console.error('Error loading submission:', err)
+        setErrorMsg('Gagal terhubung ke server API.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
       }
-    } catch (err) {
-      console.error('Error loading submission:', err)
-      setIsOffline(true)
-      setErrorMsg('Gagal terhubung ke server API.')
-    } finally {
-      setLoading(false)
     }
-  }, [])
 
-  useEffect(() => {
-    const activeId = submissionIdParam || localStorage.getItem('tb40_active_submission_id')
-    if (activeId) {
-      setSubmissionId(activeId)
-      loadSubmissionData(activeId)
-    } else {
-      setLoading(false)
-      setErrorMsg('Tidak ada ID sesi tes. Silakan mulai tes dari Halaman Utama.')
-    }
-  }, [submissionIdParam, loadSubmissionData])
+    void loadSubmissionData(ownedId)
+    return () => controller.abort()
+  }, [requestedId])
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -209,6 +221,23 @@ function TestLayout() {
     )
   }
 
+  if (foreignSession && requestedId) {
+    return (
+      <main className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
+        <h1 className="text-2xl font-bold mb-2">Sesi ini bukan milikmu</h1>
+        <p className="text-muted-foreground text-sm max-w-md mb-6">
+          Sesi ini tidak terdaftar di peramban kamu. Kamu bisa melihat laporannya atau memulai tes baru.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button variant="outline" onClick={() => navigate({ to: '/result', search: { id: requestedId } })}>
+            Kembali ke laporan
+          </Button>
+          <Button onClick={() => navigate({ to: '/' })}>Mulai tes baru</Button>
+        </div>
+      </main>
+    )
+  }
+
   if (errorMsg && !submission) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
@@ -222,6 +251,13 @@ function TestLayout() {
         </Button>
       </div>
     )
+  }
+
+  if (isTestRoot && submissionId) {
+    const step = currentTier === 'tier_1' ? '/test/step-1'
+      : currentTier === 'tier_2' || currentTier === 'profile_required' ? '/test/step-2'
+      : '/test/step-3'
+    return <Navigate to={step} search={{ id: submissionId }} replace />
   }
 
   return (

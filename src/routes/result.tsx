@@ -30,36 +30,50 @@ import {
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
-import { getSubmission, getShareResult, updateContact } from '@/lib/api-client'
+import { resolveOrg } from '@/lib/orgs'
+import { loadReport } from '@/lib/report'
+import { updateContact } from '@/lib/api-client'
 import { ModeToggle } from '@/components/mode-toggle'
 import { DomainChart } from '@/components/domain-chart'
 import { Tb40SvgChart } from '@/components/tb40-svg-chart'
-import { BakatDataTable, type BakatRow } from '@/components/bakat-data-table'
+import type { BakatRow } from '@/components/bakat-data-table'
+import { BakatDataTable } from '@/components/bakat-data-table'
 
 export const Route = createFileRoute('/result')({
-  component: ResultPage,
+  component: ResultRoute,
   validateSearch: (search: Record<string, unknown>): Record<string, string | undefined> => {
-    return {
-      id: search.id as string | undefined,
-      tier: search.tier as string | undefined,
-      type: search.type as string | undefined,
-      name: search.name as string | undefined,
-      t1: search.t1 as string | undefined,
-      t2: search.t2 as string | undefined,
-      t3: search.t3 as string | undefined,
-      t4: search.t4 as string | undefined,
-      version: search.version as string | undefined,
+    const params: Record<string, string | undefined> = {}
+    for (const key of ['id', 'tier', 'type', 'name', 't1', 't2', 't3', 't4', 'version', 'org']) {
+      const value = search[key]
+      if (value !== undefined) {
+        params[key] = typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+      }
     }
+    return params
   },
 })
 
-function ResultPage() {
-  const navigate = useNavigate()
-  const searchParams = Route.useSearch()
+function ResultRoute() {
+  const search = Route.useSearch()
+  return <ResultPage key={JSON.stringify(search)} searchParams={search} />
+}
 
-  const [loading, setLoading] = useState(true)
-  const [reportData, setReportData] = useState<any>(null)
-  const [legacyBadge, setLegacyBadge] = useState<string | null>(null)
+function ResultPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
+  const navigate = useNavigate()
+  const [report, setReport] = useState<Awaited<ReturnType<typeof loadReport>> | null>(null)
+  const [failed, setFailed] = useState(false)
+  const reportData = report?.data
+  const preliminary = reportData?.halfway_report?.preliminary_results
+  const egoWarning = reportData?.result?.ego_warning || preliminary?.ego_warning
+  const rankedCategories = reportData?.result?.ranked_categories || preliminary?.ranked_categories
+  const heartLanguage = reportData?.result?.highest_bahasa_hati
+  const neglectWarnings = reportData?.result?.lalai_warnings || preliminary?.lalai_warnings || []
+  const excessWarnings = reportData?.result?.lebih_warnings || preliminary?.lebih_warnings || []
+  const ownedId = report?.ownedId
+  const activeSessionId = report?.resumeId
+  const org = resolveOrg(reportData, searchParams.org, report?.org)
+  const legacyBadge = ['v0.1', '1'].includes(searchParams.version ?? '') ? 'Versi v0.1 (40 Pilar)'
+    : ['v0.2', '2'].includes(searchParams.version ?? '') ? 'Versi v0.2 (Adaptif)' : null
   const [svgMode, setSvgMode] = useState<'ranked' | 'actual'>('ranked')
 
   // QR Code & Share Modal State
@@ -68,7 +82,7 @@ function ResultPage() {
 
   // Data Conflict Resolution State (DB vs URL)
   const [conflictModalOpen, setConflictModalOpen] = useState(false)
-  const [dbSubmissionData, setDbSubmissionData] = useState<any>(null)
+  const dbSubmissionData = reportData
 
   // Tier 2 Contact Lock State
   const [contactModalOpen, setContactModalOpen] = useState(false)
@@ -76,68 +90,23 @@ function ResultPage() {
   const [contactPhone, setContactPhone] = useState('')
   const [contactSaving, setContactSaving] = useState(false)
 
-  // Active Session Resume State
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
-
-  // Parse URL search parameters & load report data
   useEffect(() => {
-    async function loadReport() {
-      setLoading(true)
-
-      // Check active local session for resume banner
-      const localActiveId = localStorage.getItem('tb40_active_submission_id')
-      if (localActiveId && localActiveId !== searchParams.id) {
-        setActiveSessionId(localActiveId)
-      }
-
-      // Check legacy v0.1 / v0.2 URL version detection
-      if (searchParams.version === 'v0.1' || searchParams.version === '1') {
-        setLegacyBadge('Versi v0.1 (40 Pilar)')
-      } else if (searchParams.version === 'v0.2' || searchParams.version === '2') {
-        setLegacyBadge('Versi v0.2 (Adaptif)')
-      }
-
-      // Case 1: ID is provided in URL
-      if (searchParams.id) {
-        try {
-          const res = await getShareResult(searchParams.id)
-          if (res && (res.result || res.halfway_report)) {
-            setReportData(res)
-
-            // Check if query params scores differ from DB version (Conflict detection)
-            if (searchParams.t3 && res.halfway_report?.completion_percentage) {
-              setDbSubmissionData(res)
-              // If query params are shorter than DB completion, offer conflict resolution
-              if (res.halfway_report.completion_percentage > 50 && searchParams.tier === '2') {
-                setConflictModalOpen(true)
-              }
-            }
-          } else {
-            // Share had no result or halfway_report; fall through to GET submission
-            console.warn('Share result empty (no result/halfway_report), will try GET submission')
-          }
-        } catch (err) {
-          console.warn('Share result API fetch failed, falling back to URL parameters:', err)
+    let cancelled = false
+    async function fetchReport() {
+      try {
+        const loaded = await loadReport(searchParams)
+        if (cancelled) return
+        setReport(loaded)
+        if (searchParams.t3 && searchParams.tier === '2' && loaded.data?.halfway_report?.completion_percentage > 50) {
+          setConflictModalOpen(true)
         }
+      } catch (error) {
+        console.error('Gagal memuat laporan.', error)
+        if (!cancelled) setFailed(true)
       }
-
-      // Case 2: Fallback to GET submission if share had no useful data
-      if (!reportData && (searchParams.id || localActiveId)) {
-        try {
-          const fallbackId = searchParams.id || localActiveId
-          const res = await getSubmission(fallbackId!)
-          if (res && res.id) {
-            setReportData(res)
-          }
-        } catch (err) {
-          console.warn('Submission load failed:', err)
-        }
-      }
-
-      setLoading(false)
     }
-
-    loadReport()
+    void fetchReport()
+    return () => { cancelled = true }
   }, [searchParams])
 
   // Subject Name Fallback ("Anda" for tb40, "Kamu" for tb40anak)
@@ -156,9 +125,8 @@ function ResultPage() {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tb40.insanmustaqbal.or.id'
     const url = new URL(`${origin}/result`)
     
-    if (reportData?.id || searchParams.id) {
-      url.searchParams.set('id', reportData?.id || searchParams.id!)
-    }
+    if (report?.id) url.searchParams.set('id', report.id)
+    if (org.slug) url.searchParams.set('org', org.slug)
     url.searchParams.set('tier', String(currentTier).replace('tier_', ''))
     url.searchParams.set('type', searchParams.type || reportData?.type || 'tb40')
     if (displaySubjectName !== 'Anda' && displaySubjectName !== 'Kamu') {
@@ -170,7 +138,7 @@ function ResultPage() {
     if (searchParams.t4) url.searchParams.set('t4', searchParams.t4)
 
     return url.toString()
-  }, [reportData, searchParams, currentTier, displaySubjectName])
+  }, [report?.id, org.slug, reportData, searchParams, currentTier, displaySubjectName])
 
   // Copy share URL to clipboard
   const handleCopyShareLink = () => {
@@ -183,11 +151,10 @@ function ResultPage() {
   // Handle Contact Lock Save (Tier 2 Contact Form)
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const targetId = searchParams.id || reportData?.id
-    if (!targetId) return
+    if (!ownedId) return
     setContactSaving(true)
     try {
-      const res = await updateContact(targetId, { email: contactEmail, phone: contactPhone })
+      const res = await updateContact(ownedId, { email: contactEmail, phone: contactPhone })
       if (res && res.saved) {
         toast.success('Kontak berhasil disimpan & data aman!')
         setContactModalOpen(false)
@@ -217,7 +184,7 @@ function ResultPage() {
     ]
   }, [])
 
-  if (loading) {
+  if (!report && !failed) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4">
         <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
@@ -226,8 +193,7 @@ function ResultPage() {
     )
   }
 
-  // EMPTY STATE: If no report data and no search params exist
-  if (!reportData && !searchParams.id && !searchParams.t1) {
+  if (!reportData && ![searchParams.t1, searchParams.t2, searchParams.t3, searchParams.t4].some(Boolean)) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
         <div className="p-4 rounded-full bg-card border border-border text-muted-foreground mb-4">
@@ -235,7 +201,7 @@ function ResultPage() {
         </div>
         <h2 className="text-2xl font-bold text-foreground mb-2">Laporan Belum Ditemukan</h2>
         <p className="text-muted-foreground text-sm max-w-md mb-8">
-          Anda belum memiliki tes aktif atau ID laporan tidak ditemukan. Silakan mulai tes adaptif baru untuk melihat laporan bakat Anda.
+          Laporan belum tersedia. Periksa tautan yang kamu terima atau mulai tes baru.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-md">
@@ -261,9 +227,9 @@ function ResultPage() {
       
       {/* Floating Active Session Resume Banner */}
       {activeSessionId && (
-        <div className="bg-gradient-to-r from-primary/15 to-indigo-900/60 border-b border-primary/30 px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
+        <div className="print:hidden bg-gradient-to-r from-primary/15 to-indigo-900/60 border-b border-primary/30 px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
           <span className="text-primary font-medium">
-            💡 Anda sedang melihat laporan ini. Anda juga memiliki sesi tes yang belum selesai.
+            💡 Kamu juga memiliki sesi tes yang belum selesai.
           </span>
           <Button
             size="sm"
@@ -285,6 +251,7 @@ function ResultPage() {
             <h1 className="font-bold text-sm sm:text-base text-foreground">
               Laporan Hasil Bakat TB40 — {displaySubjectName}
             </h1>
+            {org.name && <p className="text-sm font-semibold">{org.name}</p>}
             <p className="text-xs text-muted-foreground">
               {legacyBadge ? (
                 <span className="text-amber-400 font-medium">ℹ️ {legacyBadge}</span>
@@ -341,20 +308,20 @@ function ResultPage() {
         </div>
 
         {/* Extreme Ego / Energy Warning Banner */}
-        {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning) && (
+        {egoWarning && (
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-6 flex items-start gap-4">
             <div className="p-3 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div className="space-y-1">
               <h4 className="font-bold text-amber-300 text-base">
-                ⚠️ {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).title}
+                ⚠️ {egoWarning.title}
               </h4>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).definisi}
+                {egoWarning.definisi}
               </p>
               <p className="text-xs font-semibold text-amber-400 pt-1">
-                💡 Solusi Perbaikan: {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).solusi_perbaiki}
+                💡 Solusi Perbaikan: {egoWarning.solusi_perbaiki}
               </p>
             </div>
           </div>
@@ -387,9 +354,9 @@ function ResultPage() {
               <div>
                 <h3 className="text-sm font-semibold text-muted-foreground">Bahasa Hati Utama</h3>
                 <h4 className="text-lg font-bold text-foreground">
-                  {typeof reportData?.result?.highest_bahasa_hati === 'object'
-                    ? (reportData?.result?.highest_bahasa_hati?.bahasa_hati || reportData?.result?.highest_bahasa_hati?.category_name || 'Pertolongan Nyata (Acts of Service)')
-                    : (reportData?.result?.highest_bahasa_hati || 'Pertolongan Nyata (Acts of Service)')}
+                  {typeof heartLanguage === 'object'
+                    ? (heartLanguage?.bahasa_hati || heartLanguage?.category_name || 'Pertolongan Nyata (Acts of Service)')
+                    : (heartLanguage || 'Pertolongan Nyata (Acts of Service)')}
                 </h4>
               </div>
             </div>
@@ -400,7 +367,7 @@ function ResultPage() {
         </div>
 
         {/* 6 DOMAIN BAR GRAPH SECTION */}
-        {((reportData?.result?.ranked_categories) || (reportData?.halfway_report?.preliminary_results?.ranked_categories)) && (
+        {rankedCategories && (
           <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-bold text-foreground">Pemetaan 6 Kategori Bakat Utama</h3>
@@ -416,7 +383,7 @@ function ResultPage() {
               <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(136,136,136)]"></span> Sangat Lemah (≤20%)</span>
             </div>
 
-            <DomainChart rankedCategories={reportData?.result?.ranked_categories || reportData?.halfway_report?.preliminary_results?.ranked_categories} />
+            <DomainChart rankedCategories={rankedCategories} />
           </div>
         )}
 
@@ -427,7 +394,7 @@ function ResultPage() {
           const weakBakat = resData?.bakat_kelemahan || resData?.weak_subgroups_18
           if ((!topBakat || topBakat.length === 0) && (!weakBakat || weakBakat.length === 0)) return null
 
-          const toRows = (items: any[]): BakatRow[] =>
+          const toRows = (items?: any[]): BakatRow[] =>
             (items || []).map((item: any, i: number) => ({
               id: item.id || `bakat_${i}`,
               rank: i + 1,
@@ -531,8 +498,7 @@ function ResultPage() {
         })()}
 
         {/* Peringatan Karakter Tercela (Potensi Lalai vs Berlebihan) */}
-        {((reportData?.result?.lalai_warnings && reportData?.result?.lalai_warnings.length > 0) ||
-          (reportData?.halfway_report?.preliminary_results?.lalai_warnings && reportData?.halfway_report?.preliminary_results?.lalai_warnings.length > 0)) && (
+        {neglectWarnings.length > 0 && (
           <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
             <div>
               <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">Peta Kesadaran Diri & Solusi</span>
@@ -550,7 +516,7 @@ function ResultPage() {
                   <ShieldAlert className="w-4 h-4 text-amber-400" /> Potensi Akibat Lalai (Laxity)
                 </h4>
                 <div className="space-y-3">
-                  {(reportData?.result?.lalai_warnings || reportData?.halfway_report?.preliminary_results?.lalai_warnings).map((w: any, i: number) => (
+                  {neglectWarnings.map((w: any, i: number) => (
                     <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
                       <div className="flex justify-between items-center">
                         <h5 className="font-bold text-sm text-amber-400">{w.nama || w.category_name}</h5>
@@ -569,7 +535,7 @@ function ResultPage() {
                   <ShieldAlert className="w-4 h-4 text-red-400" /> Potensi Akibat Berlebihan (Excess)
                 </h4>
                 <div className="space-y-3">
-                  {(reportData?.result?.lebih_warnings || reportData?.halfway_report?.preliminary_results?.lebih_warnings || []).map((w: any, i: number) => (
+                  {excessWarnings.map((w: any, i: number) => (
                     <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
                       <div className="flex justify-between items-center">
                         <h5 className="font-bold text-sm text-red-400">{w.nama || w.category_name}</h5>
@@ -636,7 +602,7 @@ function ResultPage() {
         </div>
 
         {/* Tier 2 Contact Lock Prompt Banner (If Tier 2) */}
-        {currentTier === '2' && (
+        {ownedId && currentTier === '2' && (
           <div className="bg-card border border-primary/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-primary/20 text-primary">
@@ -659,32 +625,28 @@ function ResultPage() {
         )}
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
-        <div className="p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
-          <div className="flex items-center gap-3">
-            <div className="p-3 rounded-xl bg-accent/20 text-accent">
-              <Sparkles className="w-6 h-6" />
+        {ownedId && (
+          <div className="p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-accent/20 text-accent">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="font-bold text-foreground">Ingin Mengasah Presisi 40 Pilar Bakat?</h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Tingkatkan analisis ke Presisi Mode Tier 4 untuk menyesuaikan skor 40 pilar bakat secara spesifik.
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="font-bold text-foreground">Ingin Mengasah Presisi 40 Pilar Bakat?</h4>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Tingkatkan analisis ke Presisi Mode Tier 4 untuk menyesuaikan skor 40 pilar bakat secara spesifik.
-              </p>
-            </div>
+            <Button
+              onClick={() => navigate({ to: '/test', search: { id: ownedId } })}
+              variant="outline"
+              className="border-accent/40 hover:bg-accent/20 text-accent font-bold shrink-0 text-xs py-2.5 px-4"
+            >
+              Presisi Mode Tier 4 (40 Pilar) 🎯
+            </Button>
           </div>
-          <Button
-            onClick={() => {
-              const activeId = searchParams.id || reportData?.id
-              if (activeId) {
-                navigate({ to: '/test', search: { id: activeId } })
-              }
-            }}
-            variant="outline"
-            className="border-accent/40 hover:bg-accent/20 text-accent font-bold shrink-0 text-xs py-2.5 px-4"
-          >
-            Presisi Mode Tier 4 (40 Pilar) 🎯
-          </Button>
-        </div>
-
+        )}
       </main>
 
       {/* SHARE RESULT & QR CODE MODAL */}
@@ -695,7 +657,8 @@ function ResultPage() {
               Bagikan Hasil Laporan Tier {currentTier}
             </DialogTitle>
             <DialogDescription className="text-muted-foreground text-xs mt-1">
-              Bagikan link eksplisit laporan ini atau pindai QR Code di bawah.
+              {org.name && <span className="block font-semibold">{org.name}</span>}
+              Bagikan tautan laporan ini atau pindai kode QR di bawah.
             </DialogDescription>
           </DialogHeader>
 

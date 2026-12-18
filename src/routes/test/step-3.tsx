@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Loader2 } from 'lucide-react'
+import { clearActiveSubmission } from '@/lib/submission-session'
 import { evaluateStep } from '@/lib/api-client'
 import { useWizardContext } from './route'
 import { useDebouncedEvaluate } from '@/hooks/use-paced-submit'
@@ -113,6 +114,7 @@ function Step3Sliders() {
         }))
         window.scrollTo({ top: 0, behavior: 'smooth' })
       } else if (res.status === 'complete') {
+        clearActiveSubmission(submissionId)
         navigate({ to: '/result', search: { id: submissionId } })
       }
     } catch (err) {

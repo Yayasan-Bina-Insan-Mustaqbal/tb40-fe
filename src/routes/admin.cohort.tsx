@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Loader2,
 } from 'lucide-react'
+import { resolveOrg } from '@/lib/orgs'
 import { getEventSubmissions } from '@/lib/api-client'
 
 export const Route = createFileRoute('/admin/cohort')({
@@ -222,6 +223,8 @@ function CohortAnalysisPage() {
   // Export Batch CSV
   const handleExportCSV = () => {
     const headers = ['ID', 'Nama Subjek', 'Tipe', 'Status', 'Current Tier', 'Panggilan Karakter', 'Dominan']
+    const hasOrg = filteredSubmissions.some((s) => resolveOrg(s).name)
+    if (hasOrg) headers.push('Lembaga')
     const rows = filteredSubmissions.map((s) => [
       s.id,
       `"${s.subject_name || 'Anon'}"`,
@@ -230,6 +233,7 @@ function CohortAnalysisPage() {
       s.current_tier || 'tier_1',
       `"${s.result?.panggilan || '-'}"`,
       s.result?.dominant_orientation || '-',
+      ...(hasOrg ? [`"${(resolveOrg(s).name ?? '').replaceAll('"', '""')}"`] : []),
     ])
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
@@ -447,6 +451,7 @@ function CohortAnalysisPage() {
 
                       <div className="min-w-0">
                         <h4 className="font-semibold text-sm text-slate-100 truncate">{s.subject_name || 'Anonim'}</h4>
+                        {resolveOrg(s).name && <p className="text-xs text-slate-400">{resolveOrg(s).name}</p>}
                         <p className="text-xs text-slate-400 truncate">
                           <span className="font-mono text-teal-400">{s.id}</span> • {s.type === 'tb40anak' ? 'Versi Anak' : 'Versi Dewasa'}
                         </p>
