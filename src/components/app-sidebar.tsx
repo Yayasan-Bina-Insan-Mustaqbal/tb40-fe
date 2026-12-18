@@ -23,7 +23,7 @@ const data = {
   },
   navMain: [
     {
-      title: "Analytics",
+      title: "Kohort",
       url: "/dashboard",
       icon: (
         <ChartBarIcon />
@@ -57,7 +57,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             >
               <a href="#">
                 <CommandIcon className="size-5!" />
-                <span className="text-base font-semibold">TB40 Analytics</span>
+                <span className="text-base font-semibold">TB40 Admin</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>

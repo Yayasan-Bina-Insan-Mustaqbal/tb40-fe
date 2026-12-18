@@ -1,4 +1,4 @@
-// Session management for test analytics
+// Mengelola sesi tes di sessionStorage untuk tab yang sedang dibuka.
 
 export interface TestSession {
   id: string
