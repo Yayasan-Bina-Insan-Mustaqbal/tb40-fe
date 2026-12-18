@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { ArrowRight, Loader2, BookOpen, Heart, Sparkles } from 'lucide-react'
 import { evaluateStep } from '@/lib/api-client'
-import { useWizardContext } from './route'
+import { useWizardContext } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test/step-2')({
   component: Step2Tier2,

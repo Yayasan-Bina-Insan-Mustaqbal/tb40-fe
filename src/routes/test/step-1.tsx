@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { ArrowRight, Loader2 } from 'lucide-react'
 import { evaluateStep } from '@/lib/api-client'
-import { useWizardContext } from './route'
+import { useWizardContext } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test/step-1')({
   component: Step1Tier1,

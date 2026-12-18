@@ -5,7 +5,7 @@ import { Slider } from '@/components/ui/slider'
 import { Loader2 } from 'lucide-react'
 import { clearActiveSubmission } from '@/lib/submission-session'
 import { evaluateStep } from '@/lib/api-client'
-import { useWizardContext } from './route'
+import { useWizardContext } from '@/lib/wizard-context'
 import { useDebouncedEvaluate } from '@/hooks/use-paced-submit'
 
 export const Route = createFileRoute('/test/step-3')({

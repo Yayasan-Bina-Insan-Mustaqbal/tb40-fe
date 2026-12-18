@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, createContext, useContext } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createFileRoute, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,55 +22,8 @@ import {
 import { getSubmission, updateProfile, getSchema } from '@/lib/api-client'
 import { browserSession, clearActiveSubmission } from '@/lib/submission-session'
 import { ModeToggle } from '@/components/mode-toggle'
-
-export interface WizardSubmission {
-  id?: string
-  type?: string
-  status?: string
-  current_tier?: string
-  next_tier?: string
-  is_observer?: boolean
-  subject_name?: string
-  sequence_number?: number
-  current_part?: number
-  total_parts?: number
-  answers?: Record<string, any>
-  halfway_report?: any
-  result?: any
-  questions?: any[]
-  range_labels?: any[]
-  part_title?: string
-  timestamp?: string
-  [key: string]: any
-}
-
-export interface WizardContextType {
-  submissionId: string | null
-  submission: WizardSubmission | null
-  setSubmission: React.Dispatch<React.SetStateAction<WizardSubmission | null>>
-  schema: any
-  setSchema: React.Dispatch<React.SetStateAction<any>>
-  loading: boolean
-  submitting: boolean
-  setSubmitting: React.Dispatch<React.SetStateAction<boolean>>
-  isOffline: boolean
-  setIsOffline: React.Dispatch<React.SetStateAction<boolean>>
-  lastSavedTimestamp: string | null
-  setLastSavedTimestamp: React.Dispatch<React.SetStateAction<string | null>>
-  sequenceNumberRef: React.MutableRefObject<number>
-  currentTier: string
-  isComplete: boolean
-  profileModalOpen: boolean
-  setProfileModalOpen: React.Dispatch<React.SetStateAction<boolean>>
-}
-
-const WizardContext = createContext<WizardContextType | null>(null)
-
-export function useWizardContext() {
-  const ctx = useContext(WizardContext)
-  if (!ctx) throw new Error('useWizardContext must be used within TestLayout')
-  return ctx
-}
+import { WizardContext } from '@/lib/wizard-context'
+import type { WizardContextType, WizardSubmission } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test')({
   component: TestLayout,
