@@ -13,6 +13,12 @@ const config = defineConfig(({ command }) => ({
     allowedHosts: ["tb40.insanmustaqbal.or.id"],
     watch: {
       ignored: ["**/screenshots/**", "**/test-results/**"]
+    },
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_URL || 'http://localhost:4040',
+        changeOrigin: true,
+      }
     }
   } : undefined,
 }))

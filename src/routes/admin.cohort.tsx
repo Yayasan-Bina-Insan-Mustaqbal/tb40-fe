@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useDebouncedCallback } from '@tanstack/react-pacer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -36,10 +37,17 @@ function CohortAnalysisPage() {
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
   const [tierFilter, setTierFilter] = useState('all')
   const [versionFilter, setVersionFilter] = useState('all')
   const [orientationFilter, setOrientationFilter] = useState('all')
   const [modeFilter, setModeFilter] = useState('all')
+
+  // Debounced search — filters only recompute after 300ms of inactivity (Pacer)
+  const debouncedSearch = useDebouncedCallback(
+    (value: string) => setDebouncedSearchQuery(value),
+    { wait: 300, leading: false, trailing: true },
+  )
 
   // Fetch submissions for active Event ID
   const fetchCohortData = async (targetEventId: string) => {
@@ -115,11 +123,11 @@ function CohortAnalysisPage() {
     fetchCohortData(eventId)
   }, [eventId])
 
-  // Filtered Submissions
+  // Filtered Submissions (uses debounced search for performance)
   const filteredSubmissions = useMemo(() => {
     return submissions.filter((item) => {
-      // Search Filter
-      const q = searchQuery.toLowerCase()
+      // Search Filter (debounced)
+      const q = debouncedSearchQuery.toLowerCase()
       const matchesSearch =
         !q ||
         (item.subject_name || '').toLowerCase().includes(q) ||
@@ -150,7 +158,7 @@ function CohortAnalysisPage() {
 
       return matchesSearch && matchesTier && matchesVersion && matchesOrientation && matchesMode
     })
-  }, [submissions, searchQuery, tierFilter, versionFilter, orientationFilter, modeFilter])
+  }, [submissions, debouncedSearchQuery, tierFilter, versionFilter, orientationFilter, modeFilter])
 
   // Rich Cohort Metrics Aggregation
   const cohortMetrics = useMemo(() => {
@@ -319,7 +327,10 @@ function CohortAnalysisPage() {
                 <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                 <Input
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value)
+                    debouncedSearch(e.target.value)
+                  }}
                   placeholder="Cari nama, email, HP, atau ID..."
                   className="bg-slate-800 border-slate-700 pl-9 text-xs text-slate-100"
                 />

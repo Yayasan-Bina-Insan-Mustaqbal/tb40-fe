@@ -1,0 +1,328 @@
+import { useState, useEffect, useRef, useCallback, createContext, useContext } from 'react'
+import { createFileRoute, Outlet, useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  ArrowLeft,
+  Loader2,
+  AlertTriangle,
+  WifiOff,
+  CheckCircle2,
+  User,
+} from 'lucide-react'
+import { getSubmission, updateProfile, getSchema } from '@/lib/api-client'
+import { ModeToggle } from '@/components/mode-toggle'
+
+export interface WizardSubmission {
+  id?: string
+  type?: string
+  status?: string
+  current_tier?: string
+  next_tier?: string
+  is_observer?: boolean
+  subject_name?: string
+  sequence_number?: number
+  current_part?: number
+  total_parts?: number
+  answers?: Record<string, any>
+  halfway_report?: any
+  result?: any
+  questions?: any[]
+  range_labels?: any[]
+  part_title?: string
+  timestamp?: string
+  [key: string]: any
+}
+
+export interface WizardContextType {
+  submissionId: string | null
+  submission: WizardSubmission | null
+  setSubmission: React.Dispatch<React.SetStateAction<WizardSubmission | null>>
+  schema: any
+  setSchema: React.Dispatch<React.SetStateAction<any>>
+  loading: boolean
+  submitting: boolean
+  setSubmitting: React.Dispatch<React.SetStateAction<boolean>>
+  isOffline: boolean
+  setIsOffline: React.Dispatch<React.SetStateAction<boolean>>
+  lastSavedTimestamp: string | null
+  setLastSavedTimestamp: React.Dispatch<React.SetStateAction<string | null>>
+  sequenceNumberRef: React.MutableRefObject<number>
+  currentTier: string
+  isComplete: boolean
+  profileModalOpen: boolean
+  setProfileModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+}
+
+const WizardContext = createContext<WizardContextType | null>(null)
+
+export function useWizardContext() {
+  const ctx = useContext(WizardContext)
+  if (!ctx) throw new Error('useWizardContext must be used within TestLayout')
+  return ctx
+}
+
+export const Route = createFileRoute('/test')({
+  component: TestLayout,
+  validateSearch: (search: Record<string, unknown>): { id?: string } => {
+    return { id: search.id as string | undefined }
+  },
+})
+
+function TestLayout() {
+  const navigate = useNavigate()
+  const { id: submissionIdParam } = Route.useSearch()
+
+  const [submissionId, setSubmissionId] = useState<string | null>(submissionIdParam || null)
+  const [submission, setSubmission] = useState<WizardSubmission | null>(null)
+  const [schema, setSchema] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [isOffline, setIsOffline] = useState(false)
+  const [lastSavedTimestamp, setLastSavedTimestamp] = useState<string | null>(null)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
+
+  // Profile Gate form state
+  const [subjectName, setSubjectName] = useState('')
+  const [ageVal, setAgeVal] = useState<number | ''>('')
+  const [isObserver, setIsObserver] = useState(false)
+  const [profileSaving, setProfileSaving] = useState(false)
+
+  const sequenceNumberRef = useRef<number>(0)
+
+  const currentTier = submission?.next_tier || submission?.current_tier || 'tier_1'
+  const isComplete = submission?.status === 'complete'
+
+  const loadSubmissionData = useCallback(async (idToLoad: string) => {
+    setLoading(true)
+    setErrorMsg(null)
+    try {
+      const data = await getSubmission(idToLoad)
+      if (data.id) {
+        setSubmission(data)
+        setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
+        setIsOffline(false)
+        sequenceNumberRef.current = data.sequence_number || 0
+        localStorage.setItem('tb40_active_submission_id', data.id)
+
+        const schemaData = await getSchema(
+          data.type || 'tb40',
+          Boolean(data.is_observer),
+          data.subject_name || ''
+        )
+        if (schemaData) setSchema(schemaData)
+
+        if (data.next_tier === 'profile_required') setProfileModalOpen(true)
+      } else {
+        setErrorMsg('Sesi tes tidak ditemukan atau telah kedaluwarsa.')
+      }
+    } catch (err) {
+      console.error('Error loading submission:', err)
+      setIsOffline(true)
+      setErrorMsg('Gagal terhubung ke server API.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const activeId = submissionIdParam || localStorage.getItem('tb40_active_submission_id')
+    if (activeId) {
+      setSubmissionId(activeId)
+      loadSubmissionData(activeId)
+    } else {
+      setLoading(false)
+      setErrorMsg('Tidak ada ID sesi tes. Silakan mulai tes dari Halaman Utama.')
+    }
+  }, [submissionIdParam, loadSubmissionData])
+
+  const handleProfileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!submissionId || !subjectName.trim()) return
+    setProfileSaving(true)
+    try {
+      const res = await updateProfile(submissionId, {
+        subject_name: subjectName.trim(),
+        age: typeof ageVal === 'number' ? ageVal : undefined,
+        is_observer: isObserver,
+      })
+      if (res.next_tier === 'tier_3' || res.saved) {
+        setSubmission((prev) => ({ ...prev, ...res }))
+        setProfileModalOpen(false)
+        if (res.questions && res.questions.length > 0) {
+          setSchema((prev: any) => ({
+            ...prev,
+            questions: res.questions,
+            range_labels: res.range_labels,
+            part_title: res.part_title,
+          }))
+        } else {
+          const schemaData = await getSchema(res.type || 'tb40', isObserver, subjectName.trim())
+          if (schemaData) setSchema(schemaData)
+        }
+        if (res.sequence_number) sequenceNumberRef.current = res.sequence_number
+      }
+    } catch (err) {
+      console.error('Profile update error:', err)
+      alert('Gagal mengupdate profil. Silakan coba lagi.')
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
+  const ctx: WizardContextType = {
+    submissionId,
+    submission,
+    setSubmission,
+    schema,
+    setSchema,
+    loading,
+    submitting,
+    setSubmitting,
+    isOffline,
+    setIsOffline,
+    lastSavedTimestamp,
+    setLastSavedTimestamp,
+    sequenceNumberRef,
+    currentTier,
+    isComplete,
+    profileModalOpen,
+    setProfileModalOpen,
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4">
+        <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
+        <p className="text-muted-foreground text-sm font-medium">Memuat Sesi Tes Adaptif...</p>
+      </div>
+    )
+  }
+
+  if (errorMsg && !submission) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
+        <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 mb-4">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <h2 className="text-2xl font-bold text-foreground mb-2">Terjadi Kesalahan Sesi</h2>
+        <p className="text-muted-foreground text-sm max-w-md mb-6">{errorMsg}</p>
+        <Button onClick={() => navigate({ to: '/' })} className="bg-primary hover:bg-primary text-primary-foreground font-bold">
+          Kembali ke Halaman Utama
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <WizardContext.Provider value={ctx}>
+      <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
+
+        {isOffline && (
+          <div className="bg-amber-500/20 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-300 flex items-center justify-center gap-2">
+            <WifiOff className="w-4 h-4 animate-pulse" />
+            <span>Koneksi Terputus — Mencoba menyimpan jawaban ke server di latar belakang...</span>
+          </div>
+        )}
+
+        <header className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-3">
+            <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-white">
+              <ArrowLeft className="w-5 h-5" />
+            </Button>
+            <div>
+              <h1 className="font-bold text-sm sm:text-base text-foreground">
+                {submission?.type === 'tb40anak' ? 'Tes TB40 Anak' : 'Tes TB40 Dewasa'}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                ID: <span className="font-mono text-primary">{submissionId}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {lastSavedTimestamp && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs text-muted-foreground bg-muted/60 border border-border">
+                <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                Tersimpan {lastSavedTimestamp}
+              </span>
+            )}
+            <ModeToggle />
+            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20">
+              {currentTier === 'tier_1' && 'Tier 1 / 3'}
+              {currentTier === 'tier_2' && 'Tier 2 / 3'}
+              {currentTier === 'profile_required' && 'Gate Profil'}
+              {currentTier === 'tier_3' && !isComplete && 'Tier 3 (18 Sub-Grup)'}
+              {currentTier === 'tier_4' && !isComplete && 'Tier 4 (Presisi)'}
+              {isComplete && 'Selesai 100%'}
+            </span>
+          </div>
+        </header>
+
+        <main className="flex-1 container mx-auto px-4 py-8 max-w-3xl flex flex-col items-center">
+          <Outlet />
+        </main>
+
+        <Dialog open={profileModalOpen} onOpenChange={setProfileModalOpen}>
+          <DialogContent className="bg-card border-border text-foreground max-w-md">
+            <DialogHeader>
+              <div className="w-10 h-10 rounded-xl bg-primary/20 text-primary flex items-center justify-center mb-2">
+                <User className="w-5 h-5" />
+              </div>
+              <DialogTitle className="text-xl font-bold text-foreground">
+                Lengkapi Profil untuk Membuka Tier 3
+              </DialogTitle>
+              <DialogDescription className="text-muted-foreground text-xs mt-1">
+                Selamat! Anda telah menyelesaikan Tier 1 & Tier 2. Masukkan nama dan data profil Anda untuk membuka analisis pendalaman 18 sub-grup.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleProfileSubmit} className="space-y-4 py-2">
+              <div className="p-3 rounded-xl bg-muted/60 border border-border space-y-2">
+                <Label className="text-xs font-semibold text-muted-foreground">Target Subjek Penilaian</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button type="button" variant={!isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(false)}
+                    className={`text-xs h-9 ${!isObserver ? 'bg-primary text-primary-foreground font-bold' : 'border-border text-muted-foreground'}`}>
+                    Diri Sendiri
+                  </Button>
+                  <Button type="button" variant={isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(true)}
+                    className={`text-xs h-9 ${isObserver ? 'bg-accent text-white font-bold' : 'border-border text-muted-foreground'}`}>
+                    Orang Lain / Anak
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="subjectName" className="text-xs font-semibold text-muted-foreground">
+                  {isObserver ? 'Nama Subjek yang Diamati' : 'Nama Lengkap Anda'} *
+                </Label>
+                <Input id="subjectName" value={subjectName} onChange={(e) => setSubjectName(e.target.value)}
+                  placeholder="Contoh: Ahmad Budi" required className="bg-muted border-border text-foreground" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ageVal" className="text-xs font-semibold text-muted-foreground">Usia (Tahun) - Opsional</Label>
+                <Input id="ageVal" type="number" value={ageVal}
+                  onChange={(e) => setAgeVal(e.target.value ? parseInt(e.target.value, 10) : '')}
+                  placeholder="Contoh: 25" className="bg-muted border-border text-foreground text-xs" />
+              </div>
+              <DialogFooter className="pt-4">
+                <Button type="submit" disabled={profileSaving || !subjectName.trim()}
+                  className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-5">
+                  {profileSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Buka & Lanjut ke Tier 3'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </WizardContext.Provider>
+  )
+}

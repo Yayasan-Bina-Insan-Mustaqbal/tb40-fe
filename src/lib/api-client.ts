@@ -4,7 +4,21 @@
 
 const API_BASE_URL = typeof window === 'undefined'
   ? process.env.VITE_API_URL || 'http://localhost:4040'
-  : import.meta.env.VITE_API_URL || 'http://localhost:4040'
+  : (import.meta.env.VITE_API_URL || '')
+
+/**
+ * Normalize raw API response to ensure `result` key is always present.
+ * Backend sends `result` (primary) and `results` (back-compat); this ensures FE always reads `result`.
+ */
+export function normalizeSubmissionPayload(raw: Record<string, any>): Record<string, any> {
+  if (!raw || typeof raw !== 'object') return raw
+  const normalized = { ...raw }
+  // Normalize result/results dual key
+  if (normalized.result === undefined && normalized.results !== undefined) {
+    normalized.result = normalized.results
+  }
+  return normalized
+}
 
 export interface SubmissionPayload {
   is_anonymous?: boolean
@@ -59,7 +73,12 @@ export async function createSubmission(payload: SubmissionPayload = { is_anonymo
 export async function getSubmission(submissionId: string) {
   try {
     const res = await fetch(`${API_BASE_URL}/api/v0.3/submissions/${encodeURIComponent(submissionId)}`)
-    return await res.json()
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}))
+      console.error(`getSubmission ${submissionId} HTTP ${res.status}:`, errBody)
+      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
+    }
+    return normalizeSubmissionPayload(await res.json())
   } catch (error) {
     console.error(`Failed to fetch submission ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }
@@ -76,7 +95,12 @@ export async function evaluateStep(submissionId: string, payload: EvaluatePayloa
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    return await res.json()
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}))
+      console.error(`evaluateStep ${submissionId} HTTP ${res.status}:`, errBody)
+      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
+    }
+    return normalizeSubmissionPayload(await res.json())
   } catch (error) {
     console.error(`Failed to evaluate step for ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }
@@ -93,7 +117,12 @@ export async function updateProfile(submissionId: string, payload: ProfileUpdate
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    return await res.json()
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}))
+      console.error(`updateProfile ${submissionId} HTTP ${res.status}:`, errBody)
+      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
+    }
+    return normalizeSubmissionPayload(await res.json())
   } catch (error) {
     console.error(`Failed to update profile for ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }
@@ -123,7 +152,12 @@ export async function updateContact(submissionId: string, payload: ContactUpdate
 export async function getShareResult(submissionId: string) {
   try {
     const res = await fetch(`${API_BASE_URL}/api/v0.3/submissions/${encodeURIComponent(submissionId)}/share`)
-    return await res.json()
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}))
+      console.error(`getShareResult ${submissionId} HTTP ${res.status}:`, errBody)
+      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
+    }
+    return normalizeSubmissionPayload(await res.json())
   } catch (error) {
     console.error(`Failed to fetch share result for ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }
@@ -135,11 +169,13 @@ export async function getShareResult(submissionId: string) {
  */
 export async function getSchema(type: 'tb40' | 'tb40anak' = 'tb40', isObserver: boolean = false, subjectName: string = '') {
   try {
-    const url = new URL(`${API_BASE_URL}/api/v0.3/${type}/schema`)
-    if (isObserver) url.searchParams.set('is_observer', 'true')
-    if (subjectName) url.searchParams.set('subject_name', subjectName)
+    const params = new URLSearchParams()
+    if (isObserver) params.set('is_observer', 'true')
+    if (subjectName) params.set('subject_name', subjectName)
+    const qs = params.toString()
+    const url = `${API_BASE_URL}/api/v0.3/${type}/schema${qs ? '?' + qs : ''}`
 
-    const res = await fetch(url.toString())
+    const res = await fetch(url)
     return await res.json()
   } catch (error) {
     console.error(`Failed to fetch schema for ${type}:`, error)

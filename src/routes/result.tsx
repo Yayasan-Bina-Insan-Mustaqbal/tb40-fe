@@ -31,6 +31,10 @@ import {
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
 import { getSubmission, getShareResult, updateContact } from '@/lib/api-client'
+import { ModeToggle } from '@/components/mode-toggle'
+import { DomainChart } from '@/components/domain-chart'
+import { Tb40SvgChart } from '@/components/tb40-svg-chart'
+import { BakatDataTable, type BakatRow } from '@/components/bakat-data-table'
 
 export const Route = createFileRoute('/result')({
   component: ResultPage,
@@ -56,6 +60,7 @@ function ResultPage() {
   const [loading, setLoading] = useState(true)
   const [reportData, setReportData] = useState<any>(null)
   const [legacyBadge, setLegacyBadge] = useState<string | null>(null)
+  const [svgMode, setSvgMode] = useState<'ranked' | 'actual'>('ranked')
 
   // QR Code & Share Modal State
   const [shareModalOpen, setShareModalOpen] = useState(false)
@@ -96,7 +101,7 @@ function ResultPage() {
       if (searchParams.id) {
         try {
           const res = await getShareResult(searchParams.id)
-          if (res && (res.result || res.status)) {
+          if (res && (res.result || res.halfway_report)) {
             setReportData(res)
 
             // Check if query params scores differ from DB version (Conflict detection)
@@ -107,21 +112,25 @@ function ResultPage() {
                 setConflictModalOpen(true)
               }
             }
+          } else {
+            // Share had no result or halfway_report; fall through to GET submission
+            console.warn('Share result empty (no result/halfway_report), will try GET submission')
           }
         } catch (err) {
           console.warn('Share result API fetch failed, falling back to URL parameters:', err)
         }
       }
 
-      // Case 2: Fallback to local active session if no ID or API failed
-      if (!reportData && localActiveId) {
+      // Case 2: Fallback to GET submission if share had no useful data
+      if (!reportData && (searchParams.id || localActiveId)) {
         try {
-          const res = await getSubmission(localActiveId)
+          const fallbackId = searchParams.id || localActiveId
+          const res = await getSubmission(fallbackId!)
           if (res && res.id) {
             setReportData(res)
           }
         } catch (err) {
-          console.warn('Local session load failed:', err)
+          console.warn('Submission load failed:', err)
         }
       }
 
@@ -210,9 +219,9 @@ function ResultPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col items-center justify-center p-4">
-        <Loader2 className="w-10 h-10 text-teal-400 animate-spin mb-4" />
-        <p className="text-slate-400 text-sm font-medium">Memuat Laporan Hasil Bakat...</p>
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4">
+        <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
+        <p className="text-muted-foreground text-sm font-medium">Memuat Laporan Hasil Bakat...</p>
       </div>
     )
   }
@@ -220,25 +229,25 @@ function ResultPage() {
   // EMPTY STATE: If no report data and no search params exist
   if (!reportData && !searchParams.id && !searchParams.t1) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col items-center justify-center p-4 text-center">
-        <div className="p-4 rounded-full bg-slate-900 border border-slate-800 text-slate-400 mb-4">
-          <Search className="w-10 h-10 text-teal-400" />
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
+        <div className="p-4 rounded-full bg-card border border-border text-muted-foreground mb-4">
+          <Search className="w-10 h-10 text-primary" />
         </div>
-        <h2 className="text-2xl font-bold text-slate-100 mb-2">Laporan Belum Ditemukan</h2>
-        <p className="text-slate-400 text-sm max-w-md mb-8">
+        <h2 className="text-2xl font-bold text-foreground mb-2">Laporan Belum Ditemukan</h2>
+        <p className="text-muted-foreground text-sm max-w-md mb-8">
           Anda belum memiliki tes aktif atau ID laporan tidak ditemukan. Silakan mulai tes adaptif baru untuk melihat laporan bakat Anda.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-md">
           <Button
             onClick={() => navigate({ to: '/' })}
-            className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold py-5"
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold py-5"
           >
             Mulai Tes Dewasa
           </Button>
           <Button
             onClick={() => navigate({ to: '/' })}
-            className="bg-indigo-500 hover:bg-indigo-400 text-white font-bold py-5"
+            className="bg-accent hover:bg-accent text-white font-bold py-5"
           >
             Mulai Tes Anak
           </Button>
@@ -248,18 +257,18 @@ function ResultPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col font-sans selection:bg-teal-500 selection:text-white">
+    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
       
       {/* Floating Active Session Resume Banner */}
       {activeSessionId && (
-        <div className="bg-gradient-to-r from-teal-900/60 to-indigo-900/60 border-b border-teal-500/30 px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
-          <span className="text-teal-200 font-medium">
+        <div className="bg-gradient-to-r from-primary/15 to-indigo-900/60 border-b border-primary/30 px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
+          <span className="text-primary font-medium">
             💡 Anda sedang melihat laporan ini. Anda juga memiliki sesi tes yang belum selesai.
           </span>
           <Button
             size="sm"
             onClick={() => navigate({ to: '/test', search: { id: activeSessionId } })}
-            className="bg-teal-400 text-slate-950 font-bold hover:bg-teal-300 text-xs h-7"
+            className="bg-primary text-primary-foreground font-bold hover:bg-primary/80 text-xs h-7"
           >
             Lanjutkan Tes Saya <ArrowRight className="w-3.5 h-3.5 ml-1" />
           </Button>
@@ -267,16 +276,16 @@ function ResultPage() {
       )}
 
       {/* Header Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+      <header className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-slate-400 hover:text-white">
+          <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-white">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="font-bold text-sm sm:text-base text-slate-200">
+            <h1 className="font-bold text-sm sm:text-base text-foreground">
               Laporan Hasil Bakat TB40 — {displaySubjectName}
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               {legacyBadge ? (
                 <span className="text-amber-400 font-medium">ℹ️ {legacyBadge}</span>
               ) : (
@@ -290,7 +299,7 @@ function ResultPage() {
         <div className="flex items-center gap-2">
           <Button
             onClick={() => setShareModalOpen(true)}
-            className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs"
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold text-xs"
           >
             <Share2 className="w-3.5 h-3.5 mr-1.5" />
             Bagikan Hasil Tier {currentTier}
@@ -299,10 +308,11 @@ function ResultPage() {
             variant="outline"
             size="icon"
             onClick={() => window.print()}
-            className="border-slate-700 text-slate-300 hover:text-white"
+            className="border-border text-muted-foreground hover:text-white"
           >
             <Printer className="w-4 h-4" />
           </Button>
+          <ModeToggle />
         </div>
       </header>
 
@@ -310,123 +320,315 @@ function ResultPage() {
       <main className="flex-1 container mx-auto px-4 py-8 max-w-4xl space-y-8">
         
         {/* Calling Card Title Banner */}
-        <div className="bg-gradient-to-r from-teal-900/50 via-slate-900 to-indigo-900/50 border border-teal-500/30 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="bg-gradient-to-r from-primary/10 via-card to-indigo-900/50 border border-primary/30 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="space-y-2">
-            <span className="text-xs font-extrabold tracking-wider uppercase text-teal-400 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/20">
+            <span className="text-xs font-extrabold tracking-wider uppercase text-primary px-3 py-1 rounded-full bg-primary/10 border border-primary/20">
               Judul Panggilan Karakter
             </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-100 tracking-tight">
-              {reportData?.result?.panggilan || reportData?.halfway_report?.preliminary_results?.panggilan || 'Sang Pelaksana Tangguh & Tekun'}
+            <h2 className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
+              {reportData?.result?.julukan || reportData?.result?.panggilan || reportData?.halfway_report?.preliminary_results?.julukan || reportData?.halfway_report?.preliminary_results?.panggilan || 'Sang Pelaksana Tangguh & Tekun'}
             </h2>
-            <p className="text-slate-400 text-sm max-w-xl leading-relaxed">
-              Gambaran karakter utama {displaySubjectName} dalam mengeksekusi tugas, berinteraksi, dan mengoptimalkan potensi bakat.
+            <p className="text-muted-foreground text-sm max-w-xl leading-relaxed font-medium">
+              {reportData?.result?.ringkasan_kepribadian || reportData?.halfway_report?.preliminary_results?.ringkasan_kepribadian || `Gambaran karakter utama ${displaySubjectName} dalam mengeksekusi tugas, berinteraksi, dan mengoptimalkan potensi bakat.`}
             </p>
           </div>
 
-          <div className="w-24 h-24 rounded-2xl bg-gradient-to-tr from-teal-500 to-indigo-500 p-0.5 shadow-xl shrink-0">
-            <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-teal-300">
+          <div className="w-24 h-24 rounded-2xl bg-gradient-to-tr from-primary to-accent p-0.5 shadow-xl shrink-0">
+            <div className="w-full h-full bg-background rounded-[14px] flex items-center justify-center text-primary">
               <Sparkles className="w-10 h-10" />
             </div>
           </div>
         </div>
 
+        {/* Extreme Ego / Energy Warning Banner */}
+        {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning) && (
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-6 flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="font-bold text-amber-300 text-base">
+                ⚠️ {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).title}
+              </h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).definisi}
+              </p>
+              <p className="text-xs font-semibold text-amber-400 pt-1">
+                💡 Solusi Perbaikan: {(reportData?.result?.ego_warning || reportData?.halfway_report?.preliminary_results?.ego_warning).solusi_perbaiki}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Gaya Belajar & Bahasa Hati Overview */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-3">
+          <div className="bg-card/80 border border-border rounded-2xl p-6 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20">
+              <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
                 <BookOpen className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-slate-400">Gaya Belajar Utama</h3>
-                <h4 className="text-lg font-bold text-slate-100">
-                  {typeof reportData?.result?.highest_gaya_belajar === 'object'
-                    ? (reportData?.result?.highest_gaya_belajar?.gaya_belajar || reportData?.result?.highest_gaya_belajar?.category_name || 'Kinestetik & Eksperimen Langsung')
-                    : (reportData?.result?.highest_gaya_belajar || 'Kinestetik & Eksperimen Langsung')}
+                <h3 className="text-sm font-semibold text-muted-foreground">Gaya Belajar Utama</h3>
+                <h4 className="text-lg font-bold text-foreground">
+                  {reportData?.result?.highest_gaya_belajar_arab || reportData?.result?.highest_gaya_belajar || reportData?.halfway_report?.preliminary_results?.highest_gaya_belajar || 'Kinestetik & Eksperimen Langsung'}
                 </h4>
               </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              {displaySubjectName} paling efektif menyerap informasi melalui praktik langsung, uji coba eksperimen, dan keterlibatan fisik.
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {reportData?.result?.highest_gaya_belajar_tempat || `${displaySubjectName} paling efektif menyerap informasi melalui praktik langsung, uji coba eksperimen, dan keterlibatan fisik.`}
             </p>
           </div>
 
-          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-3">
+          <div className="bg-card/80 border border-border rounded-2xl p-6 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <div className="p-2.5 rounded-xl bg-accent/10 text-accent border border-accent/20">
                 <Heart className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-slate-400">Bahasa Hati Utama</h3>
-                <h4 className="text-lg font-bold text-slate-100">
+                <h3 className="text-sm font-semibold text-muted-foreground">Bahasa Hati Utama</h3>
+                <h4 className="text-lg font-bold text-foreground">
                   {typeof reportData?.result?.highest_bahasa_hati === 'object'
                     ? (reportData?.result?.highest_bahasa_hati?.bahasa_hati || reportData?.result?.highest_bahasa_hati?.category_name || 'Pertolongan Nyata (Acts of Service)')
                     : (reportData?.result?.highest_bahasa_hati || 'Pertolongan Nyata (Acts of Service)')}
                 </h4>
               </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               {displaySubjectName} merasa paling dihargai dan termotivasi ketika menerima aksi bantuan nyata dan dukungan praktis.
             </p>
           </div>
         </div>
 
-        {/* Visual SVG Radar / Bar Chart Section */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xl font-bold text-slate-100">Peta Visualisasi Profil Bakat</h3>
-            <span className="text-xs text-teal-400 font-semibold">SVG Render Ready</span>
-          </div>
-
-          {reportData?.result?.svg ? (
-            <div className="w-full flex justify-center p-4 bg-slate-950 rounded-2xl border border-slate-800 overflow-x-auto"
-                 dangerouslySetInnerHTML={{ __html: reportData.result.svg }} />
-          ) : (
-            <div className="w-full h-64 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-center text-slate-500 text-sm">
-              [Visual SVG Radar Chart Generated by API v0.3 Engine]
+        {/* 6 DOMAIN BAR GRAPH SECTION */}
+        {((reportData?.result?.ranked_categories) || (reportData?.halfway_report?.preliminary_results?.ranked_categories)) && (
+          <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-bold text-foreground">Pemetaan 6 Kategori Bakat Utama</h3>
+              <span className="text-xs text-primary font-semibold font-mono">Tier 2 Verified</span>
             </div>
-          )}
-        </div>
+            
+            {/* 5 Color Bands Legend */}
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(255,100,100)]"></span> Sangat Kuat (&gt;80%)</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(255,225,98)]"></span> Kuat (&gt;60%)</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(145,196,131)]"></span> Sedang (&gt;40%)</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(187,187,187)]"></span> Lemah (&gt;20%)</span>
+              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(136,136,136)]"></span> Sangat Lemah (≤20%)</span>
+            </div>
 
-        {/* Career & Educational Guidance Compilation */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6">
+            <DomainChart rankedCategories={reportData?.result?.ranked_categories || reportData?.halfway_report?.preliminary_results?.ranked_categories} />
+          </div>
+        )}
+
+        {/* 18 Sub-Grup Bakat Data Table (TanStack Table) */}
+        {(() => {
+          const resData = reportData?.result || reportData?.halfway_report?.preliminary_results
+          const topBakat = resData?.bakat_kekuatan || resData?.top_subgroups_18
+          const weakBakat = resData?.bakat_kelemahan || resData?.weak_subgroups_18
+          if ((!topBakat || topBakat.length === 0) && (!weakBakat || weakBakat.length === 0)) return null
+
+          const toRows = (items: any[]): BakatRow[] =>
+            (items || []).map((item: any, i: number) => ({
+              id: item.id || `bakat_${i}`,
+              rank: i + 1,
+              name: item.name || item.nama || '—',
+              score: item.score ?? 0,
+              groupName: item.group_name || item.groupName || '—',
+              level: item.kekuatan || '',
+              color: item.color || 'rgb(136, 136, 136)',
+            }))
+
+          const strengthRows = toRows(topBakat)
+          const weaknessRows = toRows(weakBakat)
+
+          return (
+            <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+              <div>
+                <span className="text-xs font-bold text-primary uppercase tracking-wider">Pendalaman 18 Sub-Grup</span>
+                <h3 className="text-2xl font-bold text-foreground mt-1">Profil Kekuatan & Kelemahan Bakat</h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Tabel interaktif 18 indikator bakat — bisa diurutkan, difilter, dan dijelajahi per sub-grup.
+                </p>
+              </div>
+
+              {strengthRows.length > 0 && weaknessRows.length > 0 ? (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                  <div className="bg-background/60 rounded-2xl border border-border p-4">
+                    <BakatDataTable
+                      data={strengthRows}
+                      title="Kekuatan Bakat"
+                      subtitle={`${strengthRows.length} bakat dengan skor tertinggi`}
+                      variant="kekuatan"
+                      pageSize={5}
+                    />
+                  </div>
+                  <div className="bg-background/60 rounded-2xl border border-border p-4">
+                    <BakatDataTable
+                      data={weaknessRows}
+                      title="Area Pengembangan"
+                      subtitle={`${weaknessRows.length} bakat dengan skor terendah`}
+                      variant="kelemahan"
+                      pageSize={5}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-background/60 rounded-2xl border border-border p-4">
+                  <BakatDataTable
+                    data={strengthRows.length > 0 ? strengthRows : weaknessRows}
+                    title={strengthRows.length > 0 ? "Kekuatan Bakat" : "Area Pengembangan"}
+                    variant={strengthRows.length > 0 ? "kekuatan" : "kelemahan"}
+                    pageSize={10}
+                  />
+                </div>
+              )}
+            </div>
+          )
+        })()}
+
+        {/* TB40 Tree SVG Chart (v0.1 template with local color injection) */}
+        {(() => {
+          const resData = reportData?.result || reportData?.halfway_report?.preliminary_results
+          if (!resData) return null
+          return (
+            <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-primary uppercase tracking-wider">Peta Bakat TB40</span>
+                  <h3 className="text-xl font-bold text-foreground mt-1">Diagram Struktur Bakat (40 Pilar)</h3>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Visualisasi pohon bakat berdasarkan40 pilar dengan warna berdasarkan skor kekuatan.
+                  </p>
+                </div>
+                <div className="flex rounded-xl bg-muted p-1 border border-border">
+                  <button
+                    onClick={() => setSvgMode('ranked')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      svgMode === 'ranked' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Rangking
+                  </button>
+                  <button
+                    onClick={() => setSvgMode('actual')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      svgMode === 'actual' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Alami
+                  </button>
+                </div>
+              </div>
+              <div className="w-full flex justify-center p-4 bg-background rounded-2xl border border-border overflow-x-auto">
+                <Tb40SvgChart
+                  result={resData}
+                  template={svgMode === 'actual' ? 'tb40.svg' : 'tb40byRank.svg'}
+                  className="w-full max-w-2xl"
+                />
+              </div>
+            </div>
+          )
+        })()}
+
+        {/* Peringatan Karakter Tercela (Potensi Lalai vs Berlebihan) */}
+        {((reportData?.result?.lalai_warnings && reportData?.result?.lalai_warnings.length > 0) ||
+          (reportData?.halfway_report?.preliminary_results?.lalai_warnings && reportData?.halfway_report?.preliminary_results?.lalai_warnings.length > 0)) && (
+          <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+            <div>
+              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">Peta Kesadaran Diri & Solusi</span>
+              <h3 className="text-2xl font-bold text-foreground mt-1">Peringatan Karakter Tercela & Solusi Perbaiki</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Peta potensi perilaku tercela yang dapat muncul apabila bakat terkuat tidak dikendalikan dengan nilai moral dan agama.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              
+              {/* Potensi Lalai */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-400" /> Potensi Akibat Lalai (Laxity)
+                </h4>
+                <div className="space-y-3">
+                  {(reportData?.result?.lalai_warnings || reportData?.halfway_report?.preliminary_results?.lalai_warnings).map((w: any, i: number) => (
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <h5 className="font-bold text-sm text-amber-400">{w.nama || w.category_name}</h5>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
+                      <p className="text-xs font-semibold text-primary pt-1">✅ {w.solusi_perbaiki}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Potensi Berlebihan */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-red-300 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-red-400" /> Potensi Akibat Berlebihan (Excess)
+                </h4>
+                <div className="space-y-3">
+                  {(reportData?.result?.lebih_warnings || reportData?.halfway_report?.preliminary_results?.lebih_warnings || []).map((w: any, i: number) => (
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <h5 className="font-bold text-sm text-red-400">{w.nama || w.category_name}</h5>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
+                      <p className="text-xs font-semibold text-primary pt-1">✅ {w.solusi_perbaiki}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Dynamic Career & Educational Guidance Compilation */}
+        <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
           <div>
-            <span className="text-xs font-bold text-teal-400 uppercase tracking-wider">Rekomendasi Kompilasi Bakat</span>
-            <h3 className="text-2xl font-bold text-slate-100 mt-1">Panduan Karir & Pendidikan</h3>
-            <p className="text-sm text-slate-400 mt-1">
+            <span className="text-xs font-bold text-primary uppercase tracking-wider">Rekomendasi Kompilasi Bakat</span>
+            <h3 className="text-2xl font-bold text-foreground mt-1">Panduan Karir & Pendidikan</h3>
+            <p className="text-sm text-muted-foreground mt-1">
               Rekomendasi bidang profesi dan jurusan studi yang paling sesuai dengan profil bakat {displaySubjectName}.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             
-            {/* Career Recommendations */}
+            {/* Dynamic Career Recommendations */}
             <div className="space-y-4">
-              <h4 className="text-sm font-bold text-teal-300 flex items-center gap-2">
+              <h4 className="text-sm font-bold text-primary flex items-center gap-2">
                 <Briefcase className="w-4 h-4" /> Rekomendasi Karir & Profesi
               </h4>
-              <div className="space-y-3">
-                {careerRecommendations.map((c, i) => (
-                  <div key={i} className="p-3.5 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1">
-                    <h5 className="font-semibold text-sm text-slate-200">{c.role}</h5>
-                    <p className="text-xs text-slate-400">{c.desc}</p>
-                  </div>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {(reportData?.result?.recommended_profesi || reportData?.halfway_report?.preliminary_results?.recommended_profesi || careerRecommendations.map(c => c.role)).map((role: string, i: number) => {
+                  const emojis = ['💼', '🏗️', '📊', '🎯', '🔬', '🎨', '⚖️', '🏥', '💡', '📈']
+                  return (
+                    <span key={i} className="px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                      {emojis[i % emojis.length]} {role}
+                    </span>
+                  )
+                })}
               </div>
             </div>
 
-            {/* Education Recommendations */}
+            {/* Dynamic Education Recommendations */}
             <div className="space-y-4">
-              <h4 className="text-sm font-bold text-indigo-300 flex items-center gap-2">
+              <h4 className="text-sm font-bold text-primary flex items-center gap-2">
                 <GraduationCap className="w-4 h-4" /> Rekomendasi Jurusan & Studi
               </h4>
-              <div className="space-y-3">
-                {educationRecommendations.map((e, i) => (
-                  <div key={i} className="p-3.5 rounded-xl bg-slate-800/40 border border-slate-800 space-y-1">
-                    <h5 className="font-semibold text-sm text-slate-200">{e.major}</h5>
-                    <p className="text-xs text-slate-400">{e.desc}</p>
-                  </div>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {(reportData?.result?.recommended_jurusan || reportData?.halfway_report?.preliminary_results?.recommended_jurusan || educationRecommendations.map(e => e.major)).map((major: string, i: number) => {
+                  const emojis = ['🎓', '📚', '🧪', '💻', '🌍', '🧠', '📐', '🌱', '🩺', '🎭']
+                  return (
+                    <span key={i} className="px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                      {emojis[i % emojis.length]} {major}
+                    </span>
+                  )
+                })}
               </div>
             </div>
 
@@ -435,21 +637,21 @@ function ResultPage() {
 
         {/* Tier 2 Contact Lock Prompt Banner (If Tier 2) */}
         {currentTier === '2' && (
-          <div className="bg-slate-900 border border-teal-500/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-card border border-primary/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-teal-500/20 text-teal-400">
+              <div className="p-3 rounded-xl bg-primary/20 text-primary">
                 <Lock className="w-6 h-6" />
               </div>
               <div>
-                <h4 className="font-bold text-slate-200">Kunci & Amankan Jawaban Anda</h4>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <h4 className="font-bold text-foreground">Kunci & Amankan Jawaban Anda</h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Masukkan email atau WhatsApp untuk mengamankan data tes agar bisa dilanjutkan kapan saja.
                 </p>
               </div>
             </div>
             <Button
               onClick={() => setContactModalOpen(true)}
-              className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold shrink-0 text-xs"
+              className="bg-primary hover:bg-primary text-primary-foreground font-bold shrink-0 text-xs"
             >
               Amankan Jawaban Sesi Ini
             </Button>
@@ -457,14 +659,14 @@ function ResultPage() {
         )}
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
-        <div className="p-6 rounded-2xl bg-gradient-to-r from-indigo-900/30 via-slate-900 to-purple-900/30 border border-indigo-500/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+        <div className="p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
           <div className="flex items-center gap-3">
-            <div className="p-3 rounded-xl bg-indigo-500/20 text-indigo-300">
+            <div className="p-3 rounded-xl bg-accent/20 text-accent">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="font-bold text-slate-200">Ingin Mengasah Presisi 40 Pilar Bakat?</h4>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h4 className="font-bold text-foreground">Ingin Mengasah Presisi 40 Pilar Bakat?</h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Tingkatkan analisis ke Presisi Mode Tier 4 untuk menyesuaikan skor 40 pilar bakat secara spesifik.
               </p>
             </div>
@@ -477,7 +679,7 @@ function ResultPage() {
               }
             }}
             variant="outline"
-            className="border-indigo-500/40 hover:bg-indigo-500/20 text-indigo-200 font-bold shrink-0 text-xs py-2.5 px-4"
+            className="border-accent/40 hover:bg-accent/20 text-accent font-bold shrink-0 text-xs py-2.5 px-4"
           >
             Presisi Mode Tier 4 (40 Pilar) 🎯
           </Button>
@@ -487,12 +689,12 @@ function ResultPage() {
 
       {/* SHARE RESULT & QR CODE MODAL */}
       <Dialog open={shareModalOpen} onOpenChange={setShareModalOpen}>
-        <DialogContent className="bg-slate-900 border-slate-800 text-slate-50 max-w-md text-center">
+        <DialogContent className="bg-card border-border text-foreground max-w-md text-center">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-slate-100">
+            <DialogTitle className="text-xl font-bold text-foreground">
               Bagikan Hasil Laporan Tier {currentTier}
             </DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs mt-1">
+            <DialogDescription className="text-muted-foreground text-xs mt-1">
               Bagikan link eksplisit laporan ini atau pindai QR Code di bawah.
             </DialogDescription>
           </DialogHeader>
@@ -505,14 +707,14 @@ function ResultPage() {
 
             {/* Explicit Share URL Input */}
             <div className="w-full space-y-2">
-              <Label className="text-xs text-slate-400">Explicit Share URL (Shortened)</Label>
+              <Label className="text-xs text-muted-foreground">Explicit Share URL (Shortened)</Label>
               <div className="flex gap-2">
                 <Input
                   readOnly
                   value={currentShareUrl}
-                  className="bg-slate-800 border-slate-700 text-xs font-mono text-teal-300"
+                  className="bg-muted border-border text-xs font-mono text-primary"
                 />
-                <Button onClick={handleCopyShareLink} className="bg-teal-500 text-slate-950 font-bold shrink-0">
+                <Button onClick={handleCopyShareLink} className="bg-primary text-primary-foreground font-bold shrink-0">
                   {copied ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
@@ -523,36 +725,36 @@ function ResultPage() {
 
       {/* TIER 2 CONTACT LOCK DIALOG */}
       <Dialog open={contactModalOpen} onOpenChange={setContactModalOpen}>
-        <DialogContent className="bg-slate-900 border-slate-800 text-slate-50 max-w-md">
+        <DialogContent className="bg-card border-border text-foreground max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-slate-100">Amankan Jawaban Tes</DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs">
+            <DialogTitle className="text-xl font-bold text-foreground">Amankan Jawaban Tes</DialogTitle>
+            <DialogDescription className="text-muted-foreground text-xs">
               Masukkan email atau nomor ponsel untuk mengamankan data dan melanjutkan ke Tier 3 di perangkat mana pun.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleContactSubmit} className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label className="text-xs text-slate-300">Alamat Email</Label>
+              <Label className="text-xs text-muted-foreground">Alamat Email</Label>
               <Input
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="nama@email.com"
-                className="bg-slate-800 border-slate-700 text-slate-100 text-xs"
+                className="bg-muted border-border text-foreground text-xs"
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs text-slate-300">Nomor WhatsApp / HP</Label>
+              <Label className="text-xs text-muted-foreground">Nomor WhatsApp / HP</Label>
               <Input
                 type="tel"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 placeholder="+6281234567890"
-                className="bg-slate-800 border-slate-700 text-slate-100 text-xs"
+                className="bg-muted border-border text-foreground text-xs"
               />
             </div>
             <DialogFooter className="pt-2">
-              <Button type="submit" disabled={contactSaving} className="w-full bg-teal-500 font-bold text-slate-950">
+              <Button type="submit" disabled={contactSaving} className="w-full bg-primary font-bold text-primary-foreground">
                 {contactSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan & Amankan Data'}
               </Button>
             </DialogFooter>
@@ -562,43 +764,43 @@ function ResultPage() {
 
       {/* DATA CONFLICT RESOLUTION DIALOG (DB vs URL) */}
       <Dialog open={conflictModalOpen} onOpenChange={setConflictModalOpen}>
-        <DialogContent className="bg-slate-900 border-slate-800 text-slate-50 max-w-lg">
+        <DialogContent className="bg-card border-border text-foreground max-w-lg">
           <DialogHeader>
             <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-2">
               <ShieldAlert className="w-5 h-5" />
             </div>
-            <DialogTitle className="text-xl font-bold text-slate-100">
+            <DialogTitle className="text-xl font-bold text-foreground">
               Perbedaan Data Versi Database vs URL
             </DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs mt-1">
+            <DialogDescription className="text-muted-foreground text-xs mt-1">
               Ditemukan data tersimpan di server database PocketBase yang lebih lengkap dibanding parameter URL ini.
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid grid-cols-2 gap-3 py-3 text-xs">
-            <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/30 space-y-1">
-              <span className="font-bold text-teal-300 block">Versi Database Server ⭐</span>
-              <p className="text-slate-300">Kelengkapan: <strong>{dbSubmissionData?.halfway_report?.completion_percentage || 100}%</strong></p>
-              <p className="text-slate-400 text-[10px]">Tersimpan: {dbSubmissionData?.timestamp ? new Date(dbSubmissionData.timestamp).toLocaleString() : 'Terbaru'}</p>
+            <div className="p-3 rounded-xl bg-primary/10 border border-primary/30 space-y-1">
+              <span className="font-bold text-primary block">Versi Database Server ⭐</span>
+              <p className="text-muted-foreground">Kelengkapan: <strong>{dbSubmissionData?.halfway_report?.completion_percentage || 100}%</strong></p>
+              <p className="text-muted-foreground text-[10px]">Tersimpan: {dbSubmissionData?.timestamp ? new Date(dbSubmissionData.timestamp).toLocaleString() : 'Terbaru'}</p>
             </div>
-            <div className="p-3 rounded-xl bg-slate-800 border border-slate-700 space-y-1">
-              <span className="font-bold text-slate-300 block">Versi Parameter URL</span>
-              <p className="text-slate-300">Kelengkapan: <strong>50% (Tier 2)</strong></p>
-              <p className="text-slate-400 text-[10px]">Data dari parameter URL</p>
+            <div className="p-3 rounded-xl bg-muted border border-border space-y-1">
+              <span className="font-bold text-muted-foreground block">Versi Parameter URL</span>
+              <p className="text-muted-foreground">Kelengkapan: <strong>50% (Tier 2)</strong></p>
+              <p className="text-muted-foreground text-[10px]">Data dari parameter URL</p>
             </div>
           </div>
 
           <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2">
             <Button
               onClick={() => setConflictModalOpen(false)}
-              className="w-full bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs"
+              className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold text-xs"
             >
               Gunakan Versi Database Server (Rekomendasi)
             </Button>
             <Button
               variant="outline"
               onClick={() => setConflictModalOpen(false)}
-              className="w-full border-slate-700 text-slate-300 text-xs"
+              className="w-full border-border text-muted-foreground text-xs"
             >
               Gunakan Versi URL
             </Button>
