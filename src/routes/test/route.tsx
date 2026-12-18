@@ -9,6 +9,8 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { orgs, resolveOrg, findOrg } from '@/lib/orgs'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -20,7 +22,7 @@ import {
   User,
 } from 'lucide-react'
 import { getSubmission, updateProfile } from '@/lib/api-client'
-import { browserSession, clearActiveSubmission } from '@/lib/submission-session'
+import { browserSession, clearActiveSubmission, saveSessionOrg } from '@/lib/submission-session'
 import { ModeToggle } from '@/components/mode-toggle'
 import { resolveQuestionPart } from '@/lib/tier3-questions'
 import { WizardContext } from '@/lib/wizard-context'
@@ -28,17 +30,20 @@ import type { WizardContextType, WizardSubmission } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test')({
   component: TestLayout,
-  validateSearch: (search: Record<string, unknown>): { id?: string } => {
-    return { id: search.id === undefined ? undefined : typeof search.id === 'string' ? search.id : '' }
+  validateSearch: (search: Record<string, unknown>): { id?: string; org?: string } => {
+    return {
+      id: search.id === undefined ? undefined : typeof search.id === 'string' ? search.id : '',
+      org: findOrg(search.org)?.slug,
+    }
   },
 })
 
 function TestLayout() {
-  const { id } = Route.useSearch()
-  return <TestSession key={JSON.stringify([id])} requestedId={id} />
+  const { id, org } = Route.useSearch()
+  return <TestSession key={JSON.stringify([id])} requestedId={id} initialOrg={org} />
 }
 
-function TestSession({ requestedId }: { requestedId?: string }) {
+function TestSession({ requestedId, initialOrg }: { requestedId?: string; initialOrg?: string }) {
   const navigate = useNavigate()
   const isTestRoot = useRouterState({ select: (state) => state.location.pathname === '/test' })
   const [foreignSession, setForeignSession] = useState(false)
@@ -55,6 +60,8 @@ function TestSession({ requestedId }: { requestedId?: string }) {
 
   // Profile Gate form state
   const [subjectName, setSubjectName] = useState('')
+  // Keep the initial link value as child steps change their search params.
+  const [orgSlug, setOrgSlug] = useState<string | null | undefined>(initialOrg)
   const [ageVal, setAgeVal] = useState<number | ''>('')
   const [isObserver, setIsObserver] = useState(false)
   const [profileSaving, setProfileSaving] = useState(false)
@@ -74,7 +81,7 @@ function TestSession({ requestedId }: { requestedId?: string }) {
   }, [isComplete, submissionId])
 
   useEffect(() => {
-    const { ownedId } = browserSession(requestedId)
+    const { ownedId, org } = browserSession(requestedId)
     if (!ownedId) {
       setLoading(false)
       if (requestedId) setForeignSession(true)
@@ -93,6 +100,7 @@ function TestSession({ requestedId }: { requestedId?: string }) {
         }
         const schemaData = await resolveQuestionPart(data, data.answers?.tier_3 ?? {}, data, controller.signal)
         controller.signal.throwIfAborted()
+        setOrgSlug((current) => resolveOrg(data, current ?? undefined, org).slug)
         setSubmissionId(id)
         setSubmission(data)
         setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
@@ -118,12 +126,19 @@ function TestSession({ requestedId }: { requestedId?: string }) {
     try {
       const res = await updateProfile(submissionId, {
         subject_name: subjectName.trim(),
+        org_id: orgSlug,
         age: typeof ageVal === 'number' ? ageVal : undefined,
         is_observer: isObserver,
       })
       if (res.next_tier !== 'tier_3' && !res.saved) {
         alert('Profil belum tersimpan. Silakan coba lagi.')
         return
+      }
+
+      try {
+        if (res.org_id !== undefined) saveSessionOrg(submissionId, res.org_id)
+      } catch (error) {
+        console.warn('Lembaga tersimpan di server tetapi gagal disimpan di peramban.', error)
       }
 
       // The generic schema has no adaptive questions. Use the current session
@@ -206,6 +221,10 @@ function TestSession({ requestedId }: { requestedId?: string }) {
     )
   }
 
+  if (isComplete && submissionId) {
+    return <Navigate to="/result" search={{ id: submissionId }} replace />
+  }
+
   if (isTestRoot && submissionId) {
     const step = currentTier === 'tier_1' ? '/test/step-1'
       : currentTier === 'tier_2' || currentTier === 'profile_required' ? '/test/step-2'
@@ -263,7 +282,7 @@ function TestSession({ requestedId }: { requestedId?: string }) {
         </main>
 
         <Dialog open={profileModalOpen} onOpenChange={setProfileModalOpen}>
-          <DialogContent className="bg-card border-border text-foreground max-w-md">
+          <DialogContent className="bg-card border-border text-foreground max-w-md max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <div className="w-10 h-10 rounded-xl bg-primary/20 text-primary flex items-center justify-center mb-2">
                 <User className="w-5 h-5" />
@@ -295,6 +314,18 @@ function TestSession({ requestedId }: { requestedId?: string }) {
                 </Label>
                 <Input id="subjectName" value={subjectName} onChange={(e) => setSubjectName(e.target.value)}
                   placeholder="Contoh: Ahmad Budi" required className="bg-muted border-border text-foreground" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="profileOrg" className="text-xs font-semibold text-muted-foreground">Lembaga</Label>
+                <Select value={orgSlug ?? 'none'} onValueChange={(value) => setOrgSlug(value === 'none' ? null : value)}>
+                  <SelectTrigger id="profileOrg" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Tanpa lembaga</SelectItem>
+                    {orgs.map((org) => <SelectItem key={org.slug} value={org.slug}>{org.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ageVal" className="text-xs font-semibold text-muted-foreground">Usia (Tahun) - Opsional</Label>

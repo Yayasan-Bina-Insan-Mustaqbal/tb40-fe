@@ -38,7 +38,7 @@ function Step3Sliders() {
     debounceMs: 1000,
     onSaved: (res) => {
       setLastSavedTimestamp(new Date().toLocaleTimeString())
-      setSubmission((prev: any) => ({ ...prev, ...res }))
+      if (!isT4) setSubmission((prev) => ({ ...prev, ...res }))
     },
     onConflict: (res) => {
       sequenceNumberRef.current = res.current_sequence || sequenceNumberRef.current
@@ -85,7 +85,8 @@ function Step3Sliders() {
   }
 
   const handleSubmit = async () => {
-    if (!submissionId) return
+    if (!submissionId || submitting || debouncedAutoSave.isSaving) return
+    debouncedAutoSave.cancel()
     setSubmitting(true)
     try {
       const nextSeq = sequenceNumberRef.current + 1
@@ -103,6 +104,11 @@ function Step3Sliders() {
       if (isT4) payload.request_precision = true
 
       const res = await evaluateStep(submissionId, payload)
+      if (!res.saved) {
+        if (res.current_sequence) sequenceNumberRef.current = res.current_sequence
+        alert('Jawaban belum tersimpan. Silakan coba lagi.')
+        return
+      }
       if (res.sequence_number) sequenceNumberRef.current = res.sequence_number
       const part = await resolveQuestionPart(res, accumulatedRef.current, submission)
       setSubmission((prev) => ({ ...prev, ...part }))
@@ -153,11 +159,18 @@ function Step3Sliders() {
             <span className="text-xs font-bold text-primary uppercase tracking-wider">
               {schema?.part_title || (isT4 ? 'Evaluasi Presisi Bakat' : 'Pendalaman Indikator Bakat')}
             </span>
-            <span className="text-xs text-muted-foreground font-semibold">Progres ({currentPart}/{totalParts})</span>
+            <span className="text-xs text-muted-foreground font-semibold shrink-0">
+              {isT4 ? `Putaran ${currentPart}/${totalParts}` : `Progres (${currentPart}/${totalParts})`}
+            </span>
           </div>
           <h2 className="text-2xl font-bold text-foreground mt-1">
             {schema?.part_title || (isT4 ? 'Evaluasi Presisi Bakat' : 'Pendalaman Indikator Bakat')}
           </h2>
+          {isT4 && (
+            <p className="text-sm font-semibold mt-2" role="status">
+              {submission?.completed_pillars_count ?? 0} dari {submission?.total_pillars_count ?? 40} pilar sudah dijawab
+            </p>
+          )}
           <p className="text-sm text-muted-foreground mt-2">
             Geser slider sesuai tingkat kesesuaian setiap pernyataan dengan kondisi diri Anda.
           </p>
@@ -176,7 +189,7 @@ function Step3Sliders() {
                   </div>
                 </div>
                 <p className="text-sm font-medium text-foreground leading-relaxed">{q.text}</p>
-                <Slider value={[currentVal]} onValueChange={(val) => handleSliderChange(q.id, val[0])} min={0} max={100} step={5} className="py-2" />
+                <Slider disabled={submitting} value={[currentVal]} onValueChange={(val) => handleSliderChange(q.id, val[0])} min={0} max={100} step={5} className="py-2" />
               </div>
             )
           })}
@@ -186,7 +199,7 @@ function Step3Sliders() {
           {debouncedAutoSave.isSaving && (
             <p className="text-xs text-amber-400 text-center">Menyimpan otomatis...</p>
           )}
-          <Button onClick={handleSubmit} disabled={submitting}
+          <Button onClick={handleSubmit} disabled={submitting || debouncedAutoSave.isSaving}
             className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-6 text-base shadow-lg shadow-primary/20">
             {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : (
               isLastPart

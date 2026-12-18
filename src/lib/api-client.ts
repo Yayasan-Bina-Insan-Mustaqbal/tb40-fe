@@ -32,6 +32,7 @@ export interface SubmissionPayload {
 }
 
 export interface ProfileUpdatePayload {
+  org_id?: string | null
   subject_name: string
   birth_date?: string
   age?: number

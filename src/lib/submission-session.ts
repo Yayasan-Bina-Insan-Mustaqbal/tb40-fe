@@ -22,11 +22,15 @@ function ownedIds(): string[] {
   }
 }
 
+export function saveSessionOrg(id: string, org: string | null) {
+  if (org === null) localStorage.removeItem(orgKey(id))
+  else if (findOrg(org)) localStorage.setItem(orgKey(id), org)
+}
+
 export function rememberSubmission(id: string, org?: string) {
   const ids = ownedIds()
   if (!ids.includes(id)) localStorage.setItem(OWNED, JSON.stringify([...ids, id]))
-  const knownOrg = findOrg(org)
-  if (knownOrg) localStorage.setItem(orgKey(id), knownOrg.slug)
+  if (org) saveSessionOrg(id, org)
   localStorage.setItem(ACTIVE, id)
 }
 

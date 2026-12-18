@@ -32,7 +32,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
 import { resolveOrg } from '@/lib/orgs'
 import { loadReport } from '@/lib/report'
-import { updateContact } from '@/lib/api-client'
+import { evaluateStep, updateContact } from '@/lib/api-client'
 import { ModeToggle } from '@/components/mode-toggle'
 import { PrintFooter, PrintHeader, useReportPrint } from '@/components/print-report'
 import { DomainChart } from '@/components/domain-chart'
@@ -119,8 +119,28 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
     return isChild ? 'Kamu' : 'Anda'
   }, [searchParams, reportData])
 
-  // Current Tier Level
-  const currentTier = searchParams.tier || reportData?.current_tier || '3'
+  const pillars: Array<{ id: string; name: string; score: number }> | undefined = reportData?.result?.pillars_40
+  const precisionComplete = pillars?.length === 40
+  const tier3Complete = reportData?.halfway_report?.completed_tiers?.includes('tier_3') || reportData?.status === 'complete'
+  const currentTier = precisionComplete ? '4' : tier3Complete ? '3'
+    : String(searchParams.tier || reportData?.current_tier || '3').replace(/^tier_/, '')
+  const [startingPrecision, setStartingPrecision] = useState(false)
+
+  async function startPrecision() {
+    if (!ownedId || startingPrecision) return
+    setStartingPrecision(true)
+    try {
+      // The server merges with stored answers, including any partial Tier 4.
+      const next = await evaluateStep(ownedId, { request_precision: true, answers: {} })
+      if (!next.saved || next.next_tier !== 'tier_4' || !next.questions?.length) {
+        toast.error('Presisi Tier 4 belum bisa dibuka. Muat ulang laporan dan coba lagi.')
+        return
+      }
+      await navigate({ to: '/test/step-3', search: { id: ownedId } })
+    } finally {
+      setStartingPrecision(false)
+    }
+  }
 
   // Generate Explicit Shorthand Share URL for current tier
   const currentShareUrl = useMemo(() => {
@@ -258,7 +278,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               {legacyBadge ? (
                 <span className="text-amber-400 font-medium">ℹ️ {legacyBadge}</span>
               ) : (
-                <>Tier {currentTier} • Versi {searchParams.type === 'tb40anak' ? 'Anak' : 'Dewasa'}</>
+                <>Tier {currentTier} • Versi {(searchParams.type || reportData?.type) === 'tb40anak' ? 'Anak' : 'Dewasa'}</>
               )}
             </p>
           </div>
@@ -509,6 +529,20 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           )
         })()}
 
+        {precisionComplete && (
+          <section aria-labelledby="pillar-scores" className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4 print:break-inside-avoid">
+            <h3 id="pillar-scores" className="text-xl font-bold">Skor Presisi 40 Pilar</h3>
+            <dl className="grid gap-x-6 sm:grid-cols-2 print:grid-cols-2">
+              {pillars.map((pillar) => (
+                <div key={pillar.id} className="flex items-center justify-between gap-2 border-b py-2 text-sm print:py-1">
+                  <dt className="first-letter:uppercase">{pillar.name}</dt>
+                  <dd className="font-bold tabular-nums text-primary">{pillar.score}%</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+
         {/* Peringatan Karakter Tercela (Potensi Lalai vs Berlebihan) */}
         {neglectWarnings.length > 0 && (
           <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
@@ -637,7 +671,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         )}
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
-        {ownedId && (
+        {ownedId && tier3Complete && !precisionComplete && (
           <div className="print:hidden p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-accent/20 text-accent">
@@ -651,11 +685,13 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               </div>
             </div>
             <Button
-              onClick={() => navigate({ to: '/test', search: { id: ownedId } })}
+              disabled={startingPrecision}
+              onClick={startPrecision}
               variant="outline"
               className="border-accent/40 hover:bg-accent/20 text-accent font-bold shrink-0 text-xs py-2.5 px-4"
             >
-              Presisi Mode Tier 4 (40 Pilar) 🎯
+              {startingPrecision ? 'Memuat pertanyaan…' : reportData?.status === 'incomplete'
+                ? 'Lanjutkan Presisi Mode Tier 4 (40 Pilar)' : 'Presisi Mode Tier 4 (40 Pilar) 🎯'}
             </Button>
           </div>
         )}

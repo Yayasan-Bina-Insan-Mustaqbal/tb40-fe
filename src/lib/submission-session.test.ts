@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getShareResult, getSubmission } from './api-client'
 import { resolveOrg } from './orgs'
 import { loadReport } from './report'
-import { browserSession, clearActiveSubmission, rememberSubmission } from './submission-session'
+import { browserSession, clearActiveSubmission, rememberSubmission, saveSessionOrg } from './submission-session'
 
 vi.mock('./api-client', () => ({
   getShareResult: vi.fn(),
@@ -90,4 +90,19 @@ it('mengutamakan nama dari API, lalu ID, URL, dan lembaga sesi yang dikenal', ()
   expect(resolveOrg(null, slug).name).toBe('Rumah Belajar Al Fitrah')
   expect(resolveOrg(null, 'unknown', slug).slug).toBe(slug)
   expect(resolveOrg(null, 'unknown').name).toBeUndefined()
+})
+
+it('memilih lembaga awal dari tautan atau sesi, lalu menyimpan perubahan per ID', () => {
+  const other = 'yayasan-bina-insan-mustaqbal'
+  rememberSubmission('mine', slug)
+  rememberSubmission('another', other)
+  expect(resolveOrg({}, undefined, browserSession('mine').org).slug).toBe(slug)
+  expect(resolveOrg({}, other, browserSession('mine').org).slug).toBe(other)
+  saveSessionOrg('mine', other)
+  expect(browserSession('mine').org).toBe(other)
+  saveSessionOrg('mine', 'unknown')
+  expect(browserSession('mine').org).toBe(other)
+  saveSessionOrg('mine', null)
+  expect(browserSession('mine').org).toBeUndefined()
+  expect(browserSession('another')).toMatchObject({ activeId: 'another', org: other })
 })
