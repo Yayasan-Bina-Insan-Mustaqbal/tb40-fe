@@ -32,7 +32,8 @@ import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
 import { resolveOrg } from '@/lib/orgs'
 import { loadReport } from '@/lib/report'
-import { evaluateStep, updateContact } from '@/lib/api-client'
+import { rememberSubmission } from '@/lib/submission-session'
+import { evaluateStep, submissionError, updateContact } from '@/lib/api-client'
 import { ModeToggle } from '@/components/mode-toggle'
 import { PrintFooter, PrintHeader, useReportPrint } from '@/components/print-report'
 import { DomainChart } from '@/components/domain-chart'
@@ -133,8 +134,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       // The server merges with stored answers, including any partial Tier 4.
       const next = await evaluateStep(ownedId, { request_precision: true, answers: {} })
       if (!next.saved || next.next_tier !== 'tier_4' || !next.questions?.length) {
-        toast.error('Presisi Tier 4 belum bisa dibuka. Muat ulang laporan dan coba lagi.')
+        toast.error(`Presisi Tier 4 belum bisa dibuka. ${submissionError(next)}`)
         return
+      }
+      try {
+        rememberSubmission(ownedId)
+      } catch (error) {
+        console.warn('Gagal menandai sesi Presisi sebagai aktif.', error)
+        toast.error('Penyimpanan peramban tidak tersedia. Gunakan tautan laporan untuk melanjutkan.')
       }
       await navigate({ to: '/test/step-3', search: { id: ownedId } })
     } finally {
@@ -530,11 +537,11 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         })()}
 
         {precisionComplete && (
-          <section aria-labelledby="pillar-scores" className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4 print:break-inside-avoid">
+          <section aria-labelledby="pillar-scores" className="bg-card text-card-foreground border border-border rounded-3xl p-6 sm:p-8 space-y-4 print:break-inside-avoid">
             <h3 id="pillar-scores" className="text-xl font-bold">Skor Presisi 40 Pilar</h3>
             <dl className="grid gap-x-6 sm:grid-cols-2 print:grid-cols-2">
               {pillars.map((pillar) => (
-                <div key={pillar.id} className="flex items-center justify-between gap-2 border-b py-2 text-sm print:py-1">
+                <div key={pillar.id} className="flex items-center justify-between gap-2 border-b border-border py-2 text-sm print:py-1">
                   <dt className="first-letter:uppercase">{pillar.name}</dt>
                   <dd className="font-bold tabular-nums text-primary">{pillar.score}%</dd>
                 </div>
@@ -672,9 +679,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
         {ownedId && tier3Complete && !precisionComplete && (
-          <div className="print:hidden p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+          <div className="print:hidden p-6 rounded-2xl bg-card text-card-foreground border border-border flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-accent/20 text-accent">
+              <div className="p-3 rounded-xl bg-muted text-primary">
                 <Sparkles className="w-6 h-6" />
               </div>
               <div>
@@ -687,8 +694,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             <Button
               disabled={startingPrecision}
               onClick={startPrecision}
-              variant="outline"
-              className="border-accent/40 hover:bg-accent/20 text-accent font-bold shrink-0 text-xs py-2.5 px-4"
+              className="bg-primary text-primary-foreground hover:bg-primary hover:underline font-bold whitespace-normal h-auto text-sm py-2.5 px-4"
             >
               {startingPrecision ? 'Memuat pertanyaan…' : reportData?.status === 'incomplete'
                 ? 'Lanjutkan Presisi Mode Tier 4 (40 Pilar)' : 'Presisi Mode Tier 4 (40 Pilar) 🎯'}

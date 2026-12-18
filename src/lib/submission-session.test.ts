@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getShareResult, getSubmission } from './api-client'
 import { resolveOrg } from './orgs'
 import { loadReport } from './report'
-import { browserSession, clearActiveSubmission, rememberSubmission, saveSessionOrg } from './submission-session'
+import { browserSession, clearActiveSubmission, rememberSubmission, resumeCandidate, saveSessionOrg } from './submission-session'
 
 vi.mock('./api-client', () => ({
   getShareResult: vi.fn(),
@@ -29,6 +29,17 @@ describe('Kepemilikan sesi', () => {
     localStorage.setItem(activeKey, 'other')
     expect(browserSession().ownedId).toBeNull()
     expect(browserSession('other').ownedId).toBeNull()
+  })
+
+  it('mengutamakan sesi aktif dan hanya memeriksa ID terakhir milik peramban bila penanda aktif hilang', () => {
+    rememberSubmission('new', slug)
+    rememberSubmission('mine')
+    expect(resumeCandidate()).toBe('mine')
+    clearActiveSubmission('mine')
+    expect(resumeCandidate()).toBe('new')
+    expect(browserSession().activeId).toBeNull()
+    localStorage.setItem(activeKey, 'other')
+    expect(resumeCandidate()).toBe('new')
   })
 
   it('mempertahankan kepemilikan setelah selesai tanpa menghapus sesi baru', () => {

@@ -38,6 +38,17 @@ export function clearActiveSubmission(id: string) {
   if (localStorage.getItem(ACTIVE) === id) localStorage.removeItem(ACTIVE)
 }
 
+// Older clients cleared ACTIVE at Tier 3 completion and never restored it
+// when starting precision. Check at most the most recently created owned ID.
+export function resumeCandidate() {
+  try {
+    const active = browserSession().activeId
+    return active ?? ownedIds().at(-1) ?? null
+  } catch {
+    return null
+  }
+}
+
 export function browserSession(requestedId?: string) {
   try {
     const ids = new Set(ownedIds())

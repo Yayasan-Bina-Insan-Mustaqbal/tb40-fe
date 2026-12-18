@@ -21,7 +21,7 @@ import {
   CheckCircle2,
   User,
 } from 'lucide-react'
-import { getSubmission, updateProfile } from '@/lib/api-client'
+import { getSubmission, submissionError, updateProfile } from '@/lib/api-client'
 import { browserSession, clearActiveSubmission, saveSessionOrg } from '@/lib/submission-session'
 import { ModeToggle } from '@/components/mode-toggle'
 import { resolveQuestionPart } from '@/lib/tier3-questions'
@@ -95,7 +95,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
         const data = await getSubmission(id, controller.signal)
         controller.signal.throwIfAborted()
         if (data.id !== id) {
-          setErrorMsg('Sesi tes tidak ditemukan atau telah kedaluwarsa.')
+          setErrorMsg(submissionError(data))
           return
         }
         const schemaData = await resolveQuestionPart(data, data.answers?.tier_3 ?? {}, data, controller.signal)

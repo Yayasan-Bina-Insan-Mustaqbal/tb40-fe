@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Loader2 } from 'lucide-react'
 import { clearActiveSubmission } from '@/lib/submission-session'
-import { evaluateStep } from '@/lib/api-client'
+import { submissionError } from '@/lib/api-client'
 import { resolveQuestionPart } from '@/lib/tier3-questions'
 import { useWizardContext } from '@/lib/wizard-context'
 import { useDebouncedEvaluate } from '@/hooks/use-paced-submit'
@@ -17,7 +17,7 @@ function Step3Sliders() {
   const navigate = useNavigate()
   const {
     submissionId, submission, setSubmission, schema, setSchema,
-    submitting, setSubmitting, setIsOffline,
+    submitting, setSubmitting,
     setLastSavedTimestamp, sequenceNumberRef,
     currentTier, isComplete, setProfileModalOpen,
   } = useWizardContext()
@@ -32,19 +32,24 @@ function Step3Sliders() {
   const [, setTick] = useState(0)
   const forceUpdate = useCallback(() => setTick((n: number) => n + 1), [])
 
+  const [saveError, setSaveError] = useState('')
   const debouncedAutoSave = useDebouncedEvaluate({
     submissionId,
     sequenceNumberRef,
-    debounceMs: 1000,
-    onSaved: (res) => {
+    onSaved: () => {
+      setSaveError('')
       setLastSavedTimestamp(new Date().toLocaleTimeString())
-      if (!isT4) setSubmission((prev) => ({ ...prev, ...res }))
     },
-    onConflict: (res) => {
-      sequenceNumberRef.current = res.current_sequence || sequenceNumberRef.current
-    },
-    onError: () => setIsOffline(true),
+    onError: (res) => setSaveError(`Penyimpanan otomatis gagal. ${submissionError(res)}`),
   })
+
+  // Snapshot mutable slider state before it enters the save queue.
+  function currentPayload() {
+    const values = { ...accumulatedRef.current }
+    return isT4
+      ? { answers: { tier_4: values }, request_precision: true }
+      : { answers: { tier_3: values } }
+  }
 
   const getSliderEmoji = (val: number) => {
     if (schema?.range_labels && schema.range_labels.length > 0) {
@@ -74,22 +79,14 @@ function Step3Sliders() {
     accumulatedRef.current[qId] = val
     forceUpdate()
 
-    if (submissionId) {
-      const nextSeq = sequenceNumberRef.current + 1
-      debouncedAutoSave.trigger({
-        sequence_number: nextSeq,
-        answers: isT4 ? { tier_4: accumulatedRef.current } : { tier_3: accumulatedRef.current },
-        ...(isT4 ? { request_precision: true } : {}),
-      })
-    }
+    if (submissionId) debouncedAutoSave.trigger(currentPayload())
   }
 
   const handleSubmit = async () => {
-    if (!submissionId || submitting || debouncedAutoSave.isSaving) return
-    debouncedAutoSave.cancel()
+    if (!submissionId || submitting) return
     setSubmitting(true)
+    setSaveError('')
     try {
-      const nextSeq = sequenceNumberRef.current + 1
       const currentQuestions = schema?.questions || []
       currentQuestions.forEach((q: any) => {
         if (!(q.id in accumulatedRef.current)) {
@@ -97,19 +94,13 @@ function Step3Sliders() {
         }
       })
 
-      const payload: any = {
-        sequence_number: nextSeq,
-        answers: isT4 ? { tier_4: accumulatedRef.current } : { tier_3: accumulatedRef.current },
-      }
-      if (isT4) payload.request_precision = true
-
-      const res = await evaluateStep(submissionId, payload)
+      const res = await debouncedAutoSave.submit(currentPayload())
       if (!res.saved) {
-        if (res.current_sequence) sequenceNumberRef.current = res.current_sequence
-        alert('Jawaban belum tersimpan. Silakan coba lagi.')
+        setSaveError(`Jawaban belum tersimpan. ${submissionError(res)}`)
         return
       }
-      if (res.sequence_number) sequenceNumberRef.current = res.sequence_number
+      setSaveError('')
+      setLastSavedTimestamp(new Date().toLocaleTimeString())
       const part = await resolveQuestionPart(res, accumulatedRef.current, submission)
       setSubmission((prev) => ({ ...prev, ...part }))
 
@@ -122,7 +113,7 @@ function Step3Sliders() {
       }
     } catch (err) {
       console.error('Step 3 error:', err)
-      setIsOffline(true)
+      setSaveError('Gagal memuat bagian berikutnya. Periksa koneksi lalu coba lagi.')
     } finally {
       setSubmitting(false)
     }
@@ -180,16 +171,16 @@ function Step3Sliders() {
           {questions.map((q: any, idx: number) => {
             const currentVal: number = accumulatedRef.current[q.id] ?? q.default_value ?? 50
             return (
-              <div key={q.id || idx} className="p-4 rounded-xl bg-muted/40 border border-border space-y-3">
+              <div key={q.id || idx} className="p-4 rounded-xl bg-muted border border-border space-y-3">
                 <div className="flex justify-between items-start gap-4">
-                  <span className="text-xs font-bold px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">#{idx + 1}</span>
+                  <span className="text-xs font-bold px-2.5 py-0.5 rounded bg-card text-foreground border border-border">#{idx + 1}</span>
                   <div className="text-right">
                     <span className="text-lg mr-1">{getSliderEmoji(currentVal)}</span>
                     <span className="text-xs font-semibold text-muted-foreground">{getSliderLabel(currentVal)} ({currentVal}%)</span>
                   </div>
                 </div>
                 <p className="text-sm font-medium text-foreground leading-relaxed">{q.text}</p>
-                <Slider disabled={submitting} value={[currentVal]} onValueChange={(val) => handleSliderChange(q.id, val[0])} min={0} max={100} step={5} className="py-2" />
+                <Slider disabled={submitting} value={[currentVal]} onValueChange={(val) => handleSliderChange(q.id, val[0])} min={0} max={100} step={5} className="py-2 [&_[data-slot=slider-track]]:bg-border [&_[data-slot=slider-thumb]]:bg-foreground" />
               </div>
             )
           })}
@@ -197,9 +188,10 @@ function Step3Sliders() {
 
         <div className="mt-8 space-y-3">
           {debouncedAutoSave.isSaving && (
-            <p className="text-xs text-amber-400 text-center">Menyimpan otomatis...</p>
+            <p className="text-xs text-muted-foreground text-center">Menyimpan otomatis...</p>
           )}
-          <Button onClick={handleSubmit} disabled={submitting || debouncedAutoSave.isSaving}
+          {saveError && <p role="alert" className="text-sm font-semibold text-foreground">{saveError}</p>}
+          <Button onClick={handleSubmit} disabled={submitting}
             className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-6 text-base shadow-lg shadow-primary/20">
             {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : (
               isLastPart

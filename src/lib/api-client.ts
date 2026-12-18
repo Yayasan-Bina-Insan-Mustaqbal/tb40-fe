@@ -51,6 +51,35 @@ export interface EvaluatePayload {
   is_anonymous?: boolean
 }
 
+async function submissionResponse(response: Response): Promise<ReturnType<typeof normalizeSubmissionPayload>> {
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    return {
+      success: false,
+      status: response.status,
+      error: body?.error,
+      current_sequence: body?.current_sequence,
+      retry_after: Number(response.headers.get('retry-after')),
+    }
+  }
+  return normalizeSubmissionPayload(body)
+}
+
+export function submissionError(response: { status?: unknown; error?: unknown; retry_after?: unknown }) {
+  if (response.status === 409) return 'Sesi berubah di tab lain. Tutup tab lainnya lalu coba lagi.'
+  if (response.status === 429) {
+    const seconds = Number(response.retry_after)
+    return seconds > 0
+      ? `Batas permintaan tercapai. Coba lagi dalam ${Math.ceil(seconds / 60)} menit.`
+      : 'Batas permintaan tercapai. Tunggu beberapa saat lalu coba lagi.'
+  }
+  if (response.status === 404) return 'Sesi tidak ditemukan atau sudah kedaluwarsa.'
+  if (response.error === 'Network connection failed') return 'Tidak dapat terhubung. Periksa koneksi internet lalu coba lagi.'
+  if (response.status === 400 && typeof response.error === 'string') return response.error
+  if (typeof response.status === 'number') return `Server mengembalikan HTTP ${response.status}. Silakan coba lagi.`
+  return 'Respons server tidak lengkap. Silakan coba lagi.'
+}
+
 /**
  * Initialize a new submission session (Anonymous or Profiled)
  */
@@ -61,7 +90,7 @@ export async function createSubmission(payload: SubmissionPayload = { is_anonymo
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    return await res.json()
+    return await submissionResponse(res)
   } catch (error) {
     console.error('Failed to create submission:', error)
     return { success: false, error: 'Network connection failed' }
@@ -74,12 +103,7 @@ export async function createSubmission(payload: SubmissionPayload = { is_anonymo
 export async function getSubmission(submissionId: string, signal?: AbortSignal) {
   try {
     const res = await fetch(`${API_BASE_URL}/api/v0.3/submissions/${encodeURIComponent(submissionId)}`, { signal })
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}))
-      console.error(`getSubmission ${submissionId} HTTP ${res.status}:`, errBody)
-      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
-    }
-    return normalizeSubmissionPayload(await res.json())
+    return await submissionResponse(res)
   } catch (error) {
     if (signal?.aborted) throw error
     console.error(`Failed to fetch submission ${submissionId}:`, error)
@@ -97,12 +121,7 @@ export async function evaluateStep(submissionId: string, payload: EvaluatePayloa
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}))
-      console.error(`evaluateStep ${submissionId} HTTP ${res.status}:`, errBody)
-      return { success: false, error: errBody.error || `HTTP ${res.status}`, status: res.status }
-    }
-    return normalizeSubmissionPayload(await res.json())
+    return await submissionResponse(res)
   } catch (error) {
     console.error(`Failed to evaluate step for ${submissionId}:`, error)
     return { success: false, error: 'Network connection failed' }

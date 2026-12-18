@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { findOrg } from '@/lib/orgs'
-import { browserSession, clearActiveSubmission, rememberSubmission } from '@/lib/submission-session'
+import { browserSession, clearActiveSubmission, rememberSubmission, resumeCandidate } from '@/lib/submission-session'
 import { Button } from '@/components/ui/button'
-import { createSubmission, getSubmission } from '@/lib/api-client'
+import { createSubmission, getSubmission, submissionError } from '@/lib/api-client'
 import {
   Sparkles,
   User,
@@ -30,16 +30,20 @@ function LandingPage() {
   const { org } = Route.useSearch()
   const [loadingType, setLoadingType] = useState<'tb40' | 'tb40anak' | null>(null)
   const [activeSession, setActiveSession] = useState<{ id: string; type: string; current_tier: string } | null>(null)
+  const [sessionError, setSessionError] = useState('')
   const [checkingSession, setCheckingSession] = useState(true)
 
   // Check for active unfinished session in localStorage
   useEffect(() => {
     async function checkActiveSession() {
       try {
-        const savedId = browserSession().activeId
+        const savedId = resumeCandidate()
         if (savedId) {
           const res = await getSubmission(savedId)
-          if (res.id === savedId && res.status !== 'complete' && browserSession().activeId === savedId) {
+          if (resumeCandidate() !== savedId) return
+          const active = browserSession().activeId === savedId
+          if (res.id === savedId && res.status === 'incomplete' && (active || res.next_tier === 'tier_4')) {
+            if (!active) rememberSubmission(savedId)
             setActiveSession({
               id: res.id,
               type: res.type || 'tb40',
@@ -47,6 +51,8 @@ function LandingPage() {
             })
           } else if (res.status === 404 || (res.id === savedId && res.status === 'complete')) {
             clearActiveSubmission(savedId)
+          } else if (!res.id) {
+            setSessionError(`Sesi terakhir belum dapat dimuat. ${submissionError(res)}`)
           }
         }
       } catch (err) {
@@ -71,6 +77,7 @@ function LandingPage() {
   }
 
   const executeNewSubmission = async (type: 'tb40' | 'tb40anak') => {
+    setSessionError('')
     setLoadingType(type)
     setConfirmModalOpen(false)
     try {
@@ -80,16 +87,16 @@ function LandingPage() {
           rememberSubmission(res.id, org)
         } catch (error) {
           console.error('Gagal menyimpan sesi tes.', error)
-          alert('Sesi tidak dapat disimpan. Izinkan penyimpanan di peramban kamu lalu coba lagi.')
+          setSessionError('Sesi tidak dapat disimpan. Izinkan penyimpanan di peramban kamu lalu coba lagi.')
           return
         }
         window.location.href = `/test?id=${encodeURIComponent(res.id)}`
       } else {
-        alert('Gagal memulai tes. Silakan pastikan server API berjalan.')
+        setSessionError(`Tes baru belum dapat dimulai. ${submissionError(res)}`)
       }
     } catch (err) {
       console.error('executeNewSubmission error:', err)
-      alert('Terjadi kesalahan koneksi saat memulai tes.')
+      setSessionError('Tidak dapat membuka sesi. Periksa koneksi internet lalu coba lagi.')
     } finally {
       setLoadingType(null)
     }
@@ -136,6 +143,13 @@ function LandingPage() {
       {/* Main Hero & CTA Section */}
       <main className="relative z-10 flex-1 container mx-auto px-4 py-12 max-w-4xl flex flex-col items-center justify-center text-center">
         
+        {sessionError && (
+          <div role="alert" className="w-full mb-6 rounded-xl border border-border bg-card p-4 text-card-foreground">
+            <p>{sessionError}</p>
+            <Button className="mt-3" onClick={() => window.location.reload()}>Muat ulang halaman</Button>
+          </div>
+        )}
+
         {/* Active Session Resume Banner */}
         {!checkingSession && activeSession && (
           <div className="w-full mb-8 p-4 rounded-2xl bg-gradient-to-r from-primary/10 via-accent/10 to-card/10 border border-primary/30 backdrop-blur-md flex flex-col gap-3 shadow-xl shadow-background/50 text-left">
@@ -189,7 +203,7 @@ function LandingPage() {
           {/* Adult Version Button Card */}
           <button
             onClick={() => handleStartTest('tb40')}
-            disabled={loadingType !== null}
+            disabled={checkingSession || loadingType !== null}
             className="group relative p-6 rounded-2xl bg-card/90 border-2 border-border hover:border-primary/60 transition-all duration-300 hover:shadow-2xl hover:shadow-primary/10 text-left flex flex-col justify-between overflow-hidden cursor-pointer"
           >
             <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:opacity-20 transition-opacity">
@@ -225,7 +239,7 @@ function LandingPage() {
           {/* Child Version Button Card */}
           <button
             onClick={() => handleStartTest('tb40anak')}
-            disabled={loadingType !== null}
+            disabled={checkingSession || loadingType !== null}
             className="group relative p-6 rounded-2xl bg-card/90 border-2 border-border hover:border-accent/60 transition-all duration-300 hover:shadow-2xl hover:shadow-accent/10 text-left flex flex-col justify-between overflow-hidden cursor-pointer"
           >
             <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:opacity-20 transition-opacity">

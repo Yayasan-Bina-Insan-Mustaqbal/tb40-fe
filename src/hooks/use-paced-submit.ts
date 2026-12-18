@@ -1,74 +1,66 @@
-import { useCallback, useRef } from "react"
-import { useAsyncDebouncer } from "@tanstack/react-pacer"
-import type { EvaluatePayload } from "@/lib/api-client"
+import { useMemo } from 'react'
+import { useAsyncDebouncer } from '@tanstack/react-pacer'
+import { evaluateStep, getSubmission } from '@/lib/api-client'
+import type { EvaluatePayload } from '@/lib/api-client'
 
-interface UseDebouncedEvaluateOptions {
+type Sequence = { current: number }
+type SaveResult = Awaited<ReturnType<typeof evaluateStep>>
+
+// Allocate sequence numbers when sending, after earlier writes have settled.
+function createWriter(id: string | null, sequence: Sequence) {
+  let tail = Promise.resolve()
+
+  async function write(payload: EvaluatePayload): Promise<SaveResult> {
+    if (!id) throw new Error('ID sesi tidak tersedia')
+    const send = () => evaluateStep(id, { ...payload, sequence_number: sequence.current + 1 })
+    let result = await send()
+    if (result.status === 409) {
+      const current = result.current_sequence ?? (await getSubmission(id)).sequence_number
+      if (!Number.isSafeInteger(current)) return result
+      sequence.current = current
+      result = await send()
+    }
+    if (result.saved) sequence.current = result.sequence_number ?? sequence.current + 1
+    else if (Number.isSafeInteger(result.current_sequence)) sequence.current = result.current_sequence
+    return result
+  }
+
+  return (payload: EvaluatePayload) => {
+    const request = tail.then(() => write(payload))
+    // Return failures to the caller while allowing the next queued write to run.
+    tail = request.then(() => undefined, () => undefined)
+    return request
+  }
+}
+
+interface Options {
   submissionId: string | null
-  sequenceNumberRef: React.MutableRefObject<number>
-  onSaved: (res: any) => void
-  onConflict: (res: any) => void
-  onError: (err: unknown) => void
+  sequenceNumberRef: Sequence
+  onSaved: (result: SaveResult) => void
+  onError: (result: SaveResult) => void
   debounceMs?: number
 }
 
 export function useDebouncedEvaluate({
-  submissionId,
-  sequenceNumberRef,
-  onSaved,
-  onConflict,
-  onError,
-  debounceMs = 1000,
-}: UseDebouncedEvaluateOptions) {
-  const lastPayloadRef = useRef<EvaluatePayload | null>(null)
-
+  submissionId, sequenceNumberRef, onSaved, onError, debounceMs = 1000,
+}: Options) {
+  const write = useMemo(() => createWriter(submissionId, sequenceNumberRef), [submissionId, sequenceNumberRef])
   const debouncer = useAsyncDebouncer(
     async (payload: EvaluatePayload) => {
-      if (!submissionId) return
-      const { evaluateStep } = await import("@/lib/api-client")
-      const res = await evaluateStep(submissionId, payload)
-      if (res.saved) {
-        sequenceNumberRef.current = res.sequence_number || payload.sequence_number!
-        onSaved(res)
-      } else if (res.status === 409) {
-        onConflict(res)
-      }
-      return res
+      const result = await write(payload)
+      if (result.saved) onSaved(result)
+      else onError(result)
     },
-    {
-      wait: debounceMs,
-      leading: false,
-      trailing: true,
-      onError: (err: unknown) => onError(err),
-    },
-    (state) => ({
-      isExecuting: state.isExecuting,
-      isPending: state.isPending,
-      status: state.status,
-    }),
+    { wait: debounceMs, leading: false, trailing: true, onError: () => onError({}) },
+    (state) => ({ isExecuting: state.isExecuting }),
   )
-
-  const trigger = useCallback(
-    (payload: EvaluatePayload) => {
-      lastPayloadRef.current = payload
-      debouncer.maybeExecute(payload)
-    },
-    [debouncer],
-  )
-
-  const flush = useCallback(() => {
-    debouncer.flush()
-  }, [debouncer])
-
-  const cancel = useCallback(() => {
-    debouncer.cancel()
-    lastPayloadRef.current = null
-  }, [debouncer])
 
   return {
-    trigger,
-    flush,
-    cancel,
+    trigger: (payload: EvaluatePayload) => debouncer.maybeExecute(payload),
+    submit: (payload: EvaluatePayload) => {
+      debouncer.cancel()
+      return write(payload)
+    },
     isSaving: debouncer.state.isExecuting,
-    isPending: debouncer.state.isPending,
   }
 }
