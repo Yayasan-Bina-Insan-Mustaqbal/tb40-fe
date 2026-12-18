@@ -19,9 +19,10 @@ import {
   CheckCircle2,
   User,
 } from 'lucide-react'
-import { getSubmission, updateProfile, getSchema } from '@/lib/api-client'
+import { getSubmission, updateProfile } from '@/lib/api-client'
 import { browserSession, clearActiveSubmission } from '@/lib/submission-session'
 import { ModeToggle } from '@/components/mode-toggle'
+import { resolveQuestionPart } from '@/lib/tier3-questions'
 import { WizardContext } from '@/lib/wizard-context'
 import type { WizardContextType, WizardSubmission } from '@/lib/wizard-context'
 
@@ -63,6 +64,11 @@ function TestSession({ requestedId }: { requestedId?: string }) {
   const currentTier = submission?.next_tier || submission?.current_tier || 'tier_1'
   const isComplete = submission?.status === 'complete'
 
+  // The layout stays mounted when a step advances the session.
+  useEffect(() => {
+    setProfileModalOpen(submission?.next_tier === 'profile_required')
+  }, [submission?.next_tier])
+
   useEffect(() => {
     if (isComplete && submissionId) clearActiveSubmission(submissionId)
   }, [isComplete, submissionId])
@@ -85,19 +91,13 @@ function TestSession({ requestedId }: { requestedId?: string }) {
           setErrorMsg('Sesi tes tidak ditemukan atau telah kedaluwarsa.')
           return
         }
-        const schemaData = await getSchema(
-          data.type || 'tb40',
-          Boolean(data.is_observer),
-          data.subject_name || '',
-          controller.signal,
-        )
+        const schemaData = await resolveQuestionPart(data, data.answers?.tier_3 ?? {}, data, controller.signal)
         controller.signal.throwIfAborted()
         setSubmissionId(id)
         setSubmission(data)
         setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
         sequenceNumberRef.current = data.sequence_number || 0
-        if (schemaData) setSchema(schemaData)
-        if (data.next_tier === 'profile_required') setProfileModalOpen(true)
+        setSchema(schemaData)
       } catch (err) {
         if (controller.signal.aborted) return
         console.error('Error loading submission:', err)
@@ -113,7 +113,7 @@ function TestSession({ requestedId }: { requestedId?: string }) {
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!submissionId || !subjectName.trim()) return
+    if (!submissionId || !subjectName.trim() || profileSaving) return
     setProfileSaving(true)
     try {
       const res = await updateProfile(submissionId, {
@@ -121,22 +121,22 @@ function TestSession({ requestedId }: { requestedId?: string }) {
         age: typeof ageVal === 'number' ? ageVal : undefined,
         is_observer: isObserver,
       })
-      if (res.next_tier === 'tier_3' || res.saved) {
-        setSubmission((prev) => ({ ...prev, ...res }))
-        setProfileModalOpen(false)
-        if (res.questions && res.questions.length > 0) {
-          setSchema((prev: any) => ({
-            ...prev,
-            questions: res.questions,
-            range_labels: res.range_labels,
-            part_title: res.part_title,
-          }))
-        } else {
-          const schemaData = await getSchema(res.type || 'tb40', isObserver, subjectName.trim())
-          if (schemaData) setSchema(schemaData)
-        }
-        if (res.sequence_number) sequenceNumberRef.current = res.sequence_number
+      if (res.next_tier !== 'tier_3' && !res.saved) {
+        alert('Profil belum tersimpan. Silakan coba lagi.')
+        return
       }
+
+      // The generic schema has no adaptive questions. Use the current session
+      // if the profile response did not include the first part.
+      const part = res.questions?.length ? res : await getSubmission(submissionId)
+      if (part.next_tier !== 'tier_3' || !part.questions?.length) {
+        alert('Pertanyaan Tier 3 belum tersedia. Silakan muat ulang halaman.')
+        return
+      }
+      setSchema(part)
+      setSubmission((prev) => ({ ...prev, ...res, ...part }))
+      if (part.sequence_number) sequenceNumberRef.current = part.sequence_number
+      navigate({ to: '/test/step-3', search: { id: submissionId } })
     } catch (err) {
       console.error('Profile update error:', err)
       alert('Gagal mengupdate profil. Silakan coba lagi.')

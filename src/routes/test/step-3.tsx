@@ -5,6 +5,7 @@ import { Slider } from '@/components/ui/slider'
 import { Loader2 } from 'lucide-react'
 import { clearActiveSubmission } from '@/lib/submission-session'
 import { evaluateStep } from '@/lib/api-client'
+import { resolveQuestionPart } from '@/lib/tier3-questions'
 import { useWizardContext } from '@/lib/wizard-context'
 import { useDebouncedEvaluate } from '@/hooks/use-paced-submit'
 
@@ -18,7 +19,7 @@ function Step3Sliders() {
     submissionId, submission, setSubmission, schema, setSchema,
     submitting, setSubmitting, setIsOffline,
     setLastSavedTimestamp, sequenceNumberRef,
-    currentTier, isComplete,
+    currentTier, isComplete, setProfileModalOpen,
   } = useWizardContext()
 
   const isT4 = currentTier === 'tier_4'
@@ -103,15 +104,11 @@ function Step3Sliders() {
 
       const res = await evaluateStep(submissionId, payload)
       if (res.sequence_number) sequenceNumberRef.current = res.sequence_number
-      setSubmission((prev: any) => ({ ...prev, ...res }))
+      const part = await resolveQuestionPart(res, accumulatedRef.current, submission)
+      setSubmission((prev) => ({ ...prev, ...part }))
 
-      if (res.status === 'incomplete' && res.questions?.length > 0) {
-        setSchema((prev: any) => ({
-          ...prev,
-          questions: res.questions,
-          range_labels: res.range_labels || prev?.range_labels,
-          part_title: res.part_title || prev?.part_title,
-        }))
+      if (part.status === 'incomplete' && part.next_tier !== 'profile_required') {
+        setSchema(part)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       } else if (res.status === 'complete') {
         clearActiveSubmission(submissionId)
@@ -125,11 +122,24 @@ function Step3Sliders() {
     }
   }
 
-  const questions = schema?.questions || [
-    { id: 'sub_1', text: 'Saya memiliki dorongan kuat untuk segera menyelesaikan pekerjaan tanpa menunda.', default_value: 85 },
-    { id: 'sub_2', text: 'Saya senang menganalisis masalah kompleks dengan data dan logika sistematis.', default_value: 65 },
-    { id: 'sub_3', text: 'Saya mudah merasakan emosi dan kebutuhan orang lain di sekitar saya.', default_value: 45 },
-  ]
+  if (currentTier === 'profile_required') {
+    return (
+      <div className="space-y-4 text-center">
+        <p>Lengkapi profil untuk melanjutkan ke Tier 3.</p>
+        <Button onClick={() => setProfileModalOpen(true)}>Lanjutkan</Button>
+      </div>
+    )
+  }
+
+  const questions = schema?.questions
+  if (!questions?.length) {
+    return (
+      <div className="space-y-4 text-center">
+        <p role="alert">Pertanyaan belum tersedia. Silakan muat ulang halaman.</p>
+        <Button onClick={() => window.location.reload()}>Muat ulang</Button>
+      </div>
+    )
+  }
 
   const currentPart = submission?.current_part || 1
   const totalParts = submission?.total_parts || (isT4 ? 18 : 6)
@@ -155,7 +165,7 @@ function Step3Sliders() {
 
         <div className="space-y-8">
           {questions.map((q: any, idx: number) => {
-            const currentVal: number = accumulatedRef.current[q.id] || (q.default_value as number) || 50
+            const currentVal: number = accumulatedRef.current[q.id] ?? q.default_value ?? 50
             return (
               <div key={q.id || idx} className="p-4 rounded-xl bg-muted/40 border border-border space-y-3">
                 <div className="flex justify-between items-start gap-4">

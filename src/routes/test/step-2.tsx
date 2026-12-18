@@ -14,7 +14,7 @@ function Step2Tier2() {
   const {
     submissionId, submission, setSubmission,
     submitting, setSubmitting, setIsOffline,
-    setLastSavedTimestamp, sequenceNumberRef,
+    setLastSavedTimestamp, sequenceNumberRef, setProfileModalOpen,
   } = useWizardContext()
 
   const [forcedRanking, setForcedRanking] = useState<string[]>(
@@ -182,6 +182,7 @@ function Step2Tier2() {
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
               Lengkapi profil Anda untuk membuka pertanyaan pendalaman dan menghasilkan peta bakat presisi penuh.
             </p>
+            <Button onClick={() => setProfileModalOpen(true)}>Lengkapi Profil</Button>
           </div>
         )}
 
