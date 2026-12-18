@@ -4,6 +4,7 @@ interface SvgChartProps {
   result: Record<string, any>
   template?: 'tb40.svg' | 'tb40byRank.svg'
   className?: string
+  forceLight?: boolean
 }
 
 function scoreToColor(score: number): string {
@@ -141,7 +142,7 @@ function adaptForDarkMode(svg: string, isDark: boolean): string {
   return adapted
 }
 
-export function Tb40SvgChart({ result, template = 'tb40byRank.svg', className }: SvgChartProps) {
+export function Tb40SvgChart({ result, template = 'tb40byRank.svg', className, forceLight }: SvgChartProps) {
   const [rawSvg, setRawSvg] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -190,9 +191,12 @@ export function Tb40SvgChart({ result, template = 'tb40byRank.svg', className }:
 
   const renderedSvg = useMemo(() => {
     if (!rawSvg) return null
-    const filled = replaceTemplateVars(rawSvg, colorMap)
-    return adaptForDarkMode(filled, isDark)
-  }, [rawSvg, colorMap, isDark])
+    // The templates append hex alpha to the two backdrop fills. RGB values
+    // already have fill-opacity on those rectangles, so omit the suffix on paper.
+    const source = forceLight ? rawSvg.replaceAll('}}aa', '}}') : rawSvg
+    const filled = replaceTemplateVars(source, colorMap)
+    return adaptForDarkMode(filled, isDark && !forceLight)
+  }, [rawSvg, colorMap, isDark, forceLight])
 
   if (loading) {
     return (

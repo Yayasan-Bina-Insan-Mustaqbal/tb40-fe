@@ -34,6 +34,7 @@ import { resolveOrg } from '@/lib/orgs'
 import { loadReport } from '@/lib/report'
 import { updateContact } from '@/lib/api-client'
 import { ModeToggle } from '@/components/mode-toggle'
+import { PrintFooter, PrintHeader, useReportPrint } from '@/components/print-report'
 import { DomainChart } from '@/components/domain-chart'
 import { Tb40SvgChart } from '@/components/tb40-svg-chart'
 import type { BakatRow } from '@/components/bakat-data-table'
@@ -60,6 +61,7 @@ function ResultRoute() {
 
 function ResultPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const navigate = useNavigate()
+  const { snapshot } = useReportPrint()
   const [report, setReport] = useState<Awaited<ReturnType<typeof loadReport>> | null>(null)
   const [failed, setFailed] = useState(false)
   const reportData = report?.data
@@ -223,7 +225,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
+    <div className="print-report min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
       
       {/* Floating Active Session Resume Banner */}
       {activeSessionId && (
@@ -242,7 +244,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       )}
 
       {/* Header Bar */}
-      <header className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+      <header className="print:hidden border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-white">
             <ArrowLeft className="w-5 h-5" />
@@ -274,6 +276,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           <Button
             variant="outline"
             size="icon"
+            aria-label="Cetak laporan"
             onClick={() => window.print()}
             className="border-border text-muted-foreground hover:text-white"
           >
@@ -283,7 +286,15 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         </div>
       </header>
 
-      {/* Main Report Body Container */}
+      {snapshot && (
+        <PrintHeader
+          name={displaySubjectName}
+          org={org.name}
+          date={snapshot.date}
+          tier={String(currentTier)}
+          child={(searchParams.type || reportData?.type) === 'tb40anak'}
+        />
+      )}
       <main className="flex-1 container mx-auto px-4 py-8 max-w-4xl space-y-8">
         
         {/* Calling Card Title Banner */}
@@ -300,7 +311,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             </p>
           </div>
 
-          <div className="w-24 h-24 rounded-2xl bg-gradient-to-tr from-primary to-accent p-0.5 shadow-xl shrink-0">
+          <div className="print:hidden w-24 h-24 rounded-2xl bg-gradient-to-tr from-primary to-accent p-0.5 shadow-xl shrink-0">
             <div className="w-full h-full bg-background rounded-[14px] flex items-center justify-center text-primary">
               <Sparkles className="w-10 h-10" />
             </div>
@@ -328,7 +339,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         )}
 
         {/* Gaya Belajar & Bahasa Hati Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
           <div className="bg-card/80 border border-border rounded-2xl p-6 space-y-3">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
@@ -376,11 +387,11 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             
             {/* 5 Color Bands Legend */}
             <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(255,100,100)]"></span> Sangat Kuat (&gt;80%)</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(255,225,98)]"></span> Kuat (&gt;60%)</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(145,196,131)]"></span> Sedang (&gt;40%)</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(187,187,187)]"></span> Lemah (&gt;20%)</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-[rgb(136,136,136)]"></span> Sangat Lemah (≤20%)</span>
+              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(255,100,100)]"></span> Sangat Kuat (&gt;80%)</span>
+              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(255,225,98)]"></span> Kuat (&gt;60%)</span>
+              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(145,196,131)]"></span> Sedang (&gt;40%)</span>
+              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(187,187,187)]"></span> Lemah (&gt;20%)</span>
+              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(136,136,136)]"></span> Sangat Lemah (≤20%)</span>
             </div>
 
             <DomainChart rankedCategories={rankedCategories} />
@@ -413,13 +424,13 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               <div>
                 <span className="text-xs font-bold text-primary uppercase tracking-wider">Pendalaman 18 Sub-Grup</span>
                 <h3 className="text-2xl font-bold text-foreground mt-1">Profil Kekuatan & Kelemahan Bakat</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <p className="print:hidden text-sm text-muted-foreground mt-1">
                   Tabel interaktif 18 indikator bakat — bisa diurutkan, difilter, dan dijelajahi per sub-grup.
                 </p>
               </div>
 
               {strengthRows.length > 0 && weaknessRows.length > 0 ? (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 print:block print:space-y-3">
                   <div className="bg-background/60 rounded-2xl border border-border p-4">
                     <BakatDataTable
                       data={strengthRows}
@@ -463,11 +474,11 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 <div>
                   <span className="text-xs font-bold text-primary uppercase tracking-wider">Peta Bakat TB40</span>
                   <h3 className="text-xl font-bold text-foreground mt-1">Diagram Struktur Bakat (40 Pilar)</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <p className="print:hidden text-sm text-muted-foreground mt-1">
                     Visualisasi pohon bakat berdasarkan40 pilar dengan warna berdasarkan skor kekuatan.
                   </p>
                 </div>
-                <div className="flex rounded-xl bg-muted p-1 border border-border">
+                <div className="print:hidden flex rounded-xl bg-muted p-1 border border-border">
                   <button
                     onClick={() => setSvgMode('ranked')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
@@ -486,11 +497,12 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                   </button>
                 </div>
               </div>
-              <div className="w-full flex justify-center p-4 bg-background rounded-2xl border border-border overflow-x-auto">
+              <div className="print:p-0 print:border-0 print:overflow-visible w-full flex justify-center p-4 bg-background rounded-2xl border border-border overflow-x-auto">
                 <Tb40SvgChart
+                  forceLight={snapshot !== null}
                   result={resData}
                   template={svgMode === 'actual' ? 'tb40.svg' : 'tb40byRank.svg'}
-                  className="w-full max-w-2xl"
+                  className="w-full max-w-2xl print:max-w-none"
                 />
               </div>
             </div>
@@ -508,7 +520,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
               
               {/* Potensi Lalai */}
               <div className="space-y-4">
@@ -517,7 +529,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 </h4>
                 <div className="space-y-3">
                   {neglectWarnings.map((w: any, i: number) => (
-                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
                       <div className="flex justify-between items-center">
                         <h5 className="font-bold text-sm text-amber-400">{w.nama || w.category_name}</h5>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
@@ -536,7 +548,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 </h4>
                 <div className="space-y-3">
                   {excessWarnings.map((w: any, i: number) => (
-                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5">
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
                       <div className="flex justify-between items-center">
                         <h5 className="font-bold text-sm text-red-400">{w.nama || w.category_name}</h5>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
@@ -557,24 +569,24 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           <div>
             <span className="text-xs font-bold text-primary uppercase tracking-wider">Rekomendasi Kompilasi Bakat</span>
             <h3 className="text-2xl font-bold text-foreground mt-1">Panduan Karir & Pendidikan</h3>
-            <p className="text-sm text-muted-foreground mt-1">
+            <p className="print:hidden text-sm text-muted-foreground mt-1">
               Rekomendasi bidang profesi dan jurusan studi yang paling sesuai dengan profil bakat {displaySubjectName}.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
             
             {/* Dynamic Career Recommendations */}
             <div className="space-y-4">
               <h4 className="text-sm font-bold text-primary flex items-center gap-2">
                 <Briefcase className="w-4 h-4" /> Rekomendasi Karir & Profesi
               </h4>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 print:gap-1">
                 {(reportData?.result?.recommended_profesi || reportData?.halfway_report?.preliminary_results?.recommended_profesi || careerRecommendations.map(c => c.role)).map((role: string, i: number) => {
                   const emojis = ['💼', '🏗️', '📊', '🎯', '🔬', '🎨', '⚖️', '🏥', '💡', '📈']
                   return (
-                    <span key={i} className="px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
-                      {emojis[i % emojis.length]} {role}
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                      <span className="print:hidden">{emojis[i % emojis.length]} </span>{role}
                     </span>
                   )
                 })}
@@ -586,12 +598,12 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               <h4 className="text-sm font-bold text-primary flex items-center gap-2">
                 <GraduationCap className="w-4 h-4" /> Rekomendasi Jurusan & Studi
               </h4>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 print:gap-1">
                 {(reportData?.result?.recommended_jurusan || reportData?.halfway_report?.preliminary_results?.recommended_jurusan || educationRecommendations.map(e => e.major)).map((major: string, i: number) => {
                   const emojis = ['🎓', '📚', '🧪', '💻', '🌍', '🧠', '📐', '🌱', '🩺', '🎭']
                   return (
-                    <span key={i} className="px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
-                      {emojis[i % emojis.length]} {major}
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                      <span className="print:hidden">{emojis[i % emojis.length]} </span>{major}
                     </span>
                   )
                 })}
@@ -603,7 +615,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* Tier 2 Contact Lock Prompt Banner (If Tier 2) */}
         {ownedId && currentTier === '2' && (
-          <div className="bg-card border border-primary/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="print:hidden bg-card border border-primary/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-primary/20 text-primary">
                 <Lock className="w-6 h-6" />
@@ -626,7 +638,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
         {ownedId && (
-          <div className="p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+          <div className="print:hidden p-6 rounded-2xl bg-gradient-to-r from-accent/10 via-card to-accent/10 border border-accent/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-accent/20 text-accent">
                 <Sparkles className="w-6 h-6" />
@@ -648,6 +660,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           </div>
         )}
       </main>
+      <PrintFooter />
 
       {/* SHARE RESULT & QR CODE MODAL */}
       <Dialog open={shareModalOpen} onOpenChange={setShareModalOpen}>

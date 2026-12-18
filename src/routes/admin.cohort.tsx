@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Loader2,
 } from 'lucide-react'
+import { PrintFooter, PrintHeader, useReportPrint } from '@/components/print-report'
 import { resolveOrg } from '@/lib/orgs'
 import { getEventSubmissions } from '@/lib/api-client'
 
@@ -24,8 +25,13 @@ export const Route = createFileRoute('/admin/cohort')({
   component: CohortAnalysisPage,
 })
 
+function recommendations(items: unknown) {
+  return Array.isArray(items) ? items.join(', ') : null
+}
+
 function CohortAnalysisPage() {
   const navigate = useNavigate()
+  const { snapshot, printPreview } = useReportPrint()
 
   // Event ID Selection State
   const [eventId, setEventId] = useState('event_workshop_2026')
@@ -244,9 +250,15 @@ function CohortAnalysisPage() {
     link.click()
   }
 
+  const selected = new Set(selectedIds)
+  const batch = selected.size > 0 && !snapshot?.preview
+  const printParticipants = batch
+    ? submissions.filter((s) => selected.has(s.id))
+    : activeParticipant ? [activeParticipant] : []
+
   // Export Multiple PDFs Batch Print View
   const handleBatchPrintPDF = () => {
-    if (selectedIds.length === 0) {
+    if (!batch || !printParticipants.length) {
       alert('Pilih setidaknya satu peserta untuk dicetak.')
       return
     }
@@ -254,10 +266,54 @@ function CohortAnalysisPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col font-sans selection:bg-teal-500 selection:text-white">
+    <div className="print-report min-h-screen bg-slate-950 text-slate-50 flex flex-col font-sans selection:bg-teal-500 selection:text-white">
       
+      {snapshot && printParticipants.map((participant, index) => {
+        const result = participant.result
+        const heart = result?.highest_bahasa_hati
+        const fields = [
+          ['Panggilan Karakter', result?.julukan || result?.panggilan],
+          ['Orientasi Dominan', result?.dominant_orientation],
+          ['Gaya Belajar Utama', result?.highest_gaya_belajar],
+          ['Bahasa Hati Utama', typeof heart === 'string' ? heart : heart?.bahasa_hati || heart?.category_name],
+          ['Rekomendasi Karir', recommendations(result?.recommended_profesi)],
+          ['Rekomendasi Jurusan', recommendations(result?.recommended_jurusan)],
+        ]
+        return (
+          <article key={participant.id} className="hidden print:block">
+            <PrintHeader
+              name={participant.subject_name || 'Anonim'}
+              org={resolveOrg(participant).name}
+              date={snapshot.date}
+              tier={participant.current_tier}
+              child={participant.type === 'tb40anak'}
+            />
+            {batch && index === 0 && cohortMetrics.total > 0 && (
+              <section className="border rounded-lg p-4 mb-6 text-sm space-y-1">
+                <h2 className="font-bold">Ringkasan Kohort · {eventId}</h2>
+                <p>{cohortMetrics.total} peserta sesuai filter · {cohortMetrics.completionRate}% selesai · {printParticipants.length} dicetak</p>
+                <p>Karsa {cohortMetrics.karsaPct}% · Cipta {cohortMetrics.ciptaPct}% · Rasa {cohortMetrics.rasaPct}%</p>
+                <p>Panggilan paling umum · {cohortMetrics.topCallingCard}</p>
+              </section>
+            )}
+            <p className="text-sm">
+              {participant.id} · {participant.status === 'complete' ? 'Selesai' : 'Belum selesai'}
+            </p>
+            <dl>
+              {fields.map(([label, value]) => value && (
+                <div key={label} className="mt-5 border-t pt-3">
+                  <dt className="text-sm">{label}</dt>
+                  <dd className="font-bold mt-1">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <PrintFooter />
+          </article>
+        )
+      })}
+
       {/* Top Header & Event Switcher Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sticky top-0 z-20">
+      <header className="print:hidden border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sticky top-0 z-20">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-slate-400 hover:text-white">
             <ArrowLeft className="w-5 h-5" />
@@ -291,7 +347,7 @@ function CohortAnalysisPage() {
       </header>
 
       {/* 2-PANE ADMIN LAYOUT */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+      <div className="print:hidden flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
         
         {/* LEFT PANE: COHORT OVERVIEW & PARTICIPANT LIST (7 Cols) */}
         <div className="lg:col-span-7 border-r border-slate-800/80 p-6 space-y-6 overflow-y-auto max-h-[calc(100vh-73px)]">
@@ -428,7 +484,7 @@ function CohortAnalysisPage() {
 
             <div className="divide-y divide-slate-800">
               {filteredSubmissions.map((s) => {
-                const isSelected = selectedIds.includes(s.id)
+                const isSelected = selected.has(s.id)
                 const isActive = activeParticipant?.id === s.id
                 return (
                   <div
@@ -490,7 +546,7 @@ function CohortAnalysisPage() {
                   <span className="text-xs font-bold text-teal-400 uppercase tracking-wider">Pratinjau Laporan Peserta</span>
                   <Button
                     size="sm"
-                    onClick={() => window.print()}
+                    onClick={printPreview}
                     className="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs h-7"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1" /> Cetak PDF

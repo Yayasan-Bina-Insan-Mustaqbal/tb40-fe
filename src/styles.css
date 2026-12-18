@@ -177,3 +177,107 @@
 .rdp-dropdown_root .rdp-chevron {
   display: none !important;
 }
+
+@media print {
+  @page tb40 {
+    background: white;
+    size: A4;
+    margin: 14mm;
+
+    @bottom-right {
+      content: counter(page) " / " counter(pages);
+      font: 9pt sans-serif;
+      color: #475569;
+    }
+  }
+
+  html:has(.print-report),
+  body:has(.print-report) {
+    background: white;
+    color-scheme: light;
+  }
+
+  body:has(.print-report) > :not(.print-report, :has(.print-report)) {
+    display: none;
+  }
+
+  .print-report {
+    page: tb40;
+    display: block;
+    min-height: auto;
+    background: white;
+    color: #172333;
+    overflow-wrap: anywhere;
+  }
+
+  .print-report :where(*) {
+    color: inherit;
+    border-color: #c5cdd6;
+    background-image: none;
+    box-shadow: none;
+    filter: none;
+    backdrop-filter: none;
+  }
+
+  .print-report :where(:not(.score-color)) {
+    background-color: transparent;
+  }
+
+  .print-report .score-color {
+    print-color-adjust: exact;
+  }
+
+  .print-report main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .print-report main > div {
+    margin-block: 0 4mm;
+    padding: 4mm;
+    border-radius: 2mm;
+  }
+
+  .print-report :is(main > div, .border, tr, svg, article) {
+    break-inside: avoid;
+  }
+
+  .print-report :is(header, h1, h2, h3, h4, h5, div:has(> h3)) {
+    break-after: avoid;
+  }
+
+  .print-report footer {
+    break-before: avoid;
+  }
+
+  .print-report article:not(:last-child) {
+    break-after: page;
+  }
+
+  .print-report main h2 {
+    margin-top: 2mm;
+    font-size: 18pt;
+  }
+
+  .print-report main h3 {
+    font-size: 13pt;
+  }
+
+  .print-report main .border.p-6,
+  .print-report main .border.p-4 {
+    padding: 3mm;
+    border-radius: 2mm;
+  }
+
+  .print-report main :is(.space-y-6, .space-y-4) > :not(:last-child) {
+    margin-block-end: 2mm;
+  }
+
+  .print-report main p {
+    line-height: 1.4;
+  }
+
+  .print-report :is(th, td) {
+    padding: 1mm 2mm;
+  }
+}

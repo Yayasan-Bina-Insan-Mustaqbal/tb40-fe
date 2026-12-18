@@ -155,5 +155,31 @@ export function DomainChart({ rankedCategories }: DomainChartProps) {
     }
   }, [option])
 
-  return <div ref={chartRef} style={{ width: '100%', height: '300px' }} />
+  return (
+    <>
+      <div className="print:hidden" ref={chartRef} style={{ width: '100%', height: '300px' }} />
+      {/* Keep labels outside the screen canvas so long names wrap at A4 width. */}
+      <div className="hidden print:grid grid-cols-2 gap-6">
+        {[introvert, extrovert].map((group, index) => (
+          <section key={index} className="space-y-2 text-sm">
+            <h4 className="font-bold">{index === 0 ? 'Introvert' : 'Extrovert'}</h4>
+            {group.map(({ id, name, score, color }) => (
+              <div key={id}>
+                <div className="flex justify-between gap-2">
+                  <span>{name}</span>
+                  <strong>{score}%</strong>
+                </div>
+                <div className="border rounded">
+                  <div
+                    className="score-color h-2 rounded"
+                    style={{ width: `${Math.min(100, Math.max(0, score))}%`, backgroundColor: color || scoreToColor(score) }}
+                  />
+                </div>
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+    </>
+  )
 }

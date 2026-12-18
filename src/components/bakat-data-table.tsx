@@ -238,7 +238,7 @@ export function BakatDataTable({
             <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="print:hidden flex items-center gap-2">
           <Input
             placeholder="Cari bakat..."
             value={globalFilter}
@@ -302,7 +302,35 @@ export function BakatDataTable({
         </div>
       </div>
 
-      <div className="rounded-xl border border-border overflow-hidden">
+      {/* Print every row, independently of the interactive filters and pagination. */}
+      <table className="hidden print:table w-full text-left text-xs">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Nama Bakat</th>
+            <th>Skor</th>
+            <th>Sub-Grup</th>
+            <th>Level</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map(({ id, rank, name, score, groupName }) => (
+            <tr key={id} className="border-t">
+              <td>{rank}</td>
+              <td>{name}</td>
+              <td>
+                <span className={`score-color rounded px-2 font-bold ${getScoreBadgeColor(score)}`}>
+                  {score}%
+                </span>
+              </td>
+              <td>{groupName}</td>
+              <td>{getScoreLevel(score)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="print:hidden rounded-xl border border-border overflow-hidden">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((hg) => (
@@ -352,7 +380,7 @@ export function BakatDataTable({
       </div>
 
       {table.getPageCount() > 1 && (
-        <div className="flex items-center justify-between px-1">
+        <div className="print:hidden flex items-center justify-between px-1">
           <span className="text-xs text-muted-foreground">
             {table.getFilteredRowModel().rows.length} bakat ditemukan
           </span>
