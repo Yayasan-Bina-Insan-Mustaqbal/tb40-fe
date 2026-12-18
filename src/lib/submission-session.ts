@@ -64,3 +64,20 @@ export function browserSession(requestedId?: string) {
     return { activeId: null, ownedId: null, org: undefined }
   }
 }
+
+// OWNED is in creation order. Limit the menu, never truncate ownership history.
+export function sessionList(currentId?: string | null) {
+  const ids = new Set(ownedIds().reverse())
+  const stored = localStorage.getItem(ACTIVE)
+  const active = stored && ids.has(stored) ? stored : currentId && ids.has(currentId) ? currentId : null
+  if (active) ids.delete(active)
+  return (active ? [active, ...ids] : [...ids]).slice(0, 20).map(id => ({
+    id, active: id === active, org: findOrg(localStorage.getItem(orgKey(id)))?.slug,
+  }))
+}
+
+export function forgetSubmission(id: string) {
+  localStorage.setItem(OWNED, JSON.stringify(ownedIds().filter(item => item !== id)))
+  clearActiveSubmission(id)
+  saveSessionOrg(id, null)
+}

@@ -1,5 +1,5 @@
 import { getShareResult, getSubmission } from './api-client'
-import { browserSession, clearActiveSubmission } from './submission-session'
+import { browserSession } from './submission-session'
 
 type ReportSearch = Record<string, string | undefined>
 
@@ -28,6 +28,5 @@ export async function loadReport(search: ReportSearch) {
   const useShare = shared && (!shared.id || shared.id === id) && hasResults(shared)
   const data = useShare ? shared : await getSubmission(id)
   if (!useShare && data.id !== id) return { ...target, data: null }
-  if (target.ownedId && data.status === 'complete') clearActiveSubmission(id)
   return { ...target, data: hasResults(data) ? data : null }
 }

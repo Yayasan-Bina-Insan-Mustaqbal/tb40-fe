@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { findOrg } from '@/lib/orgs'
 import { browserSession, clearActiveSubmission, rememberSubmission, resumeCandidate } from '@/lib/submission-session'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { createSubmission, getSubmission, submissionError } from '@/lib/api-client'
 import {
   Sparkles,
@@ -16,6 +17,7 @@ import {
   Heart,
   Loader2,
 } from 'lucide-react'
+import { SessionSwitcher } from '@/components/session-switcher'
 import { ModeToggle } from '@/components/mode-toggle'
 
 export const Route = createFileRoute('/')({
@@ -49,7 +51,7 @@ function LandingPage() {
               type: res.type || 'tb40',
               current_tier: res.current_tier || 'tier_1',
             })
-          } else if (res.status === 404 || (res.id === savedId && res.status === 'complete')) {
+          } else if (res.status === 404) {
             clearActiveSubmission(savedId)
           } else if (!res.id) {
             setSessionError(`Sesi terakhir belum dapat dimuat. ${submissionError(res)}`)
@@ -118,7 +120,7 @@ function LandingPage() {
       </div>
 
       {/* Header Bar */}
-      <header className="relative z-10 border-b border-border bg-card/50 backdrop-blur-md px-6 py-4 flex items-center justify-between">
+      <header className="relative z-10 border-b border-border bg-card/50 backdrop-blur-md px-4 py-3 flex flex-wrap gap-2 items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-primary to-accent flex items-center justify-center shadow-lg shadow-primary/20">
             <Sparkles className="w-5 h-5 text-white" />
@@ -127,15 +129,16 @@ function LandingPage() {
             <h1 className="font-bold text-lg tracking-tight bg-gradient-to-r from-primary via-primary/60 to-white bg-clip-text text-transparent">
               Tafsir Bakat 40
             </h1>
-            <p className="text-xs text-muted-foreground">v0.3 Adaptive Assessment Engine</p>
+            <p className="hidden sm:block text-xs text-muted-foreground">v0.3 Adaptive Assessment Engine</p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-primary/10 text-primary border border-emerald-500/20">
+          <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-primary/10 text-primary border border-emerald-500/20">
             <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
             API v0.3 Ready
           </span>
+          <SessionSwitcher org={org} disabled={loadingType !== null} />
           <ModeToggle />
         </div>
       </header>
@@ -175,7 +178,7 @@ function LandingPage() {
             </div>
             <p className="text-[11px] text-muted-foreground border-t border-border pt-2 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
-              Memilih tombol di bawah akan memulai tes baru. Data tes sebelumnya tetap tersimpan secara aman di server.
+              Tes sebelumnya tetap tersimpan dan bisa dibuka lagi lewat menu Sesi.
             </p>
           </div>
         )}
@@ -198,7 +201,7 @@ function LandingPage() {
         </p>
 
         {/* 2 BIG SELECTION CTA BUTTONS */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-2xl">
+        <div id="mulai-tes" tabIndex={-1} className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-2xl scroll-mt-6">
           
           {/* Adult Version Button Card */}
           <button
@@ -295,25 +298,24 @@ function LandingPage() {
 
       </main>
 
-      {/* Active Session Overwrite Confirmation Modal */}
-      {confirmModalOpen && activeSession && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-6 animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center gap-3 text-amber-400">
+      {activeSession && (
+        <Dialog open={confirmModalOpen} onOpenChange={setConfirmModalOpen}>
+          <DialogContent className="bg-card text-foreground">
+            <div className="flex items-center gap-3 text-warning">
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
                 <RotateCcw className="w-6 h-6" />
               </div>
-              <h3 className="text-xl font-bold text-foreground">Tes Sebelumnya Belum Selesai</h3>
+              <DialogTitle className="text-xl font-bold text-foreground">Tes Sebelumnya Belum Selesai</DialogTitle>
             </div>
 
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Anda memiliki sesi tes <span className="font-mono text-primary">({activeSession.id})</span> yang belum selesai. Apakah Anda ingin melanjutkan tes sebelumnya atau memulai tes baru?
-            </p>
+            <DialogDescription className="text-sm text-muted-foreground leading-relaxed">
+              Anda memiliki sesi tes <span className="font-mono text-primary">({activeSession.id})</span> yang belum selesai. Jika memulai tes baru, sesi ini tetap bisa dibuka lewat menu Sesi.
+            </DialogDescription>
 
             <div className="space-y-3 pt-2">
               <Button
                 onClick={handleResumeSession}
-                className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-3 text-sm shadow-lg shadow-primary/20"
+                className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold min-h-11 text-sm shadow-lg shadow-primary/20"
               >
                 <RotateCcw className="w-4 h-4 mr-2" />
                 Lanjutkan Tes Saya
@@ -321,13 +323,13 @@ function LandingPage() {
               <Button
                 onClick={() => pendingType && executeNewSubmission(pendingType)}
                 variant="outline"
-                className="w-full border-border hover:bg-muted text-foreground py-3 text-sm"
+                className="w-full border-border hover:bg-muted text-foreground min-h-11 text-sm"
               >
                 Mulai Tes Baru
               </Button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Footer */}

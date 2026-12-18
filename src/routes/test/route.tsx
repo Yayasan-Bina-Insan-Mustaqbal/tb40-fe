@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { getSubmission, submissionError, updateProfile } from '@/lib/api-client'
 import { browserSession, clearActiveSubmission, saveSessionOrg } from '@/lib/submission-session'
+import { SessionSwitcher } from '@/components/session-switcher'
 import { ModeToggle } from '@/components/mode-toggle'
 import { resolveQuestionPart } from '@/lib/tier3-questions'
 import { WizardContext } from '@/lib/wizard-context'
@@ -45,13 +46,18 @@ function TestLayout() {
 
 function TestSession({ requestedId, initialOrg }: { requestedId?: string; initialOrg?: string }) {
   const navigate = useNavigate()
-  const isTestRoot = useRouterState({ select: (state) => state.location.pathname === '/test' })
+  // During a session switch the destination URL can update before the old
+  // layout unmounts. Only the requested session may redirect to its step.
+  const isTestRoot = useRouterState({
+    select: state => state.location.pathname === '/test' && state.location.search.id === requestedId,
+  })
   const [foreignSession, setForeignSession] = useState(false)
 
   const [submissionId, setSubmissionId] = useState<string | null>(null)
   const [submission, setSubmission] = useState<WizardSubmission | null>(null)
   const [schema, setSchema] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [autoSavePending, setAutoSavePending] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(false)
@@ -169,6 +175,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
     loading,
     submitting,
     setSubmitting,
+    setAutoSavePending,
     isOffline,
     setIsOffline,
     lastSavedTimestamp,
@@ -212,7 +219,8 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
         <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-danger mb-4">
           <AlertTriangle className="w-8 h-8" />
         </div>
-        <h2 className="text-2xl font-bold text-foreground mb-2">Terjadi Kesalahan Sesi</h2>
+        <SessionSwitcher />
+        <h2 className="text-2xl font-bold text-foreground mb-2 mt-3">Terjadi Kesalahan Sesi</h2>
         <p className="text-muted-foreground text-sm max-w-md mb-6">{errorMsg}</p>
         <Button onClick={() => navigate({ to: '/' })} className="bg-primary hover:bg-primary text-primary-foreground font-bold">
           Kembali ke Halaman Utama
@@ -243,7 +251,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
           </div>
         )}
 
-        <header className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+        <header className="border-b border-border bg-card/60 backdrop-blur-md px-4 py-3 flex flex-wrap gap-2 items-center justify-between sticky top-0 z-20">
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-foreground">
               <ArrowLeft className="w-5 h-5" />
@@ -258,13 +266,14 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {lastSavedTimestamp && (
               <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs text-muted-foreground bg-muted/60 border border-border">
                 <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
                 Tersimpan {lastSavedTimestamp}
               </span>
             )}
+            <SessionSwitcher currentId={submissionId} disabled={submitting || profileSaving || autoSavePending} />
             <ModeToggle />
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20">
               {currentTier === 'tier_1' && 'Tier 1 / 3'}

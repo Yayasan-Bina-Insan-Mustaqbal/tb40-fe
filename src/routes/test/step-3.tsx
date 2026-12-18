@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react'
+import { useRef, useState, useCallback, useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
@@ -17,7 +17,7 @@ function Step3Sliders() {
   const navigate = useNavigate()
   const {
     submissionId, submission, setSubmission, schema, setSchema,
-    submitting, setSubmitting,
+    submitting, setSubmitting, setAutoSavePending,
     setLastSavedTimestamp, sequenceNumberRef,
     currentTier, isComplete, setProfileModalOpen,
   } = useWizardContext()
@@ -42,6 +42,12 @@ function Step3Sliders() {
     },
     onError: (res) => setSaveError(`Penyimpanan otomatis gagal. ${submissionError(res)}`),
   })
+
+  // Switching sessions unmounts this step and cancels its pending debounce.
+  useEffect(() => {
+    setAutoSavePending(debouncedAutoSave.isPending)
+    return () => setAutoSavePending(false)
+  }, [debouncedAutoSave.isPending, setAutoSavePending])
 
   // Snapshot mutable slider state before it enters the save queue.
   function currentPayload() {

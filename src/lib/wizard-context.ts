@@ -29,6 +29,7 @@ export interface WizardContextType {
   setSchema: React.Dispatch<React.SetStateAction<any>>
   loading: boolean
   submitting: boolean
+  setAutoSavePending: React.Dispatch<React.SetStateAction<boolean>>
   setSubmitting: React.Dispatch<React.SetStateAction<boolean>>
   isOffline: boolean
   setIsOffline: React.Dispatch<React.SetStateAction<boolean>>

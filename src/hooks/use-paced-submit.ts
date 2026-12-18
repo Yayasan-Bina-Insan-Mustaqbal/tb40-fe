@@ -52,7 +52,7 @@ export function useDebouncedEvaluate({
       else onError(result)
     },
     { wait: debounceMs, leading: false, trailing: true, onError: () => onError({}) },
-    (state) => ({ isExecuting: state.isExecuting }),
+    (state) => ({ isExecuting: state.isExecuting, isPending: state.isPending }),
   )
 
   return {
@@ -62,5 +62,6 @@ export function useDebouncedEvaluate({
       return write(payload)
     },
     isSaving: debouncer.state.isExecuting,
+    isPending: debouncer.state.isPending || debouncer.state.isExecuting,
   }
 }

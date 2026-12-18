@@ -36,6 +36,7 @@ import { resolveOrg } from '@/lib/orgs'
 import { loadReport } from '@/lib/report'
 import { rememberSubmission } from '@/lib/submission-session'
 import { evaluateStep, submissionError, updateContact } from '@/lib/api-client'
+import { SessionSwitcher } from '@/components/session-switcher'
 import { ModeToggle } from '@/components/mode-toggle'
 import { PrintFooter, useReportPrint } from '@/components/print-report'
 import { dominantDomain, participantDetails } from '@/lib/participant'
@@ -230,7 +231,8 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         <div className="p-4 rounded-full bg-card border border-border text-muted-foreground mb-4">
           <Search className="w-10 h-10 text-primary" />
         </div>
-        <h2 className="text-2xl font-bold text-foreground mb-2">Laporan Belum Ditemukan</h2>
+        <SessionSwitcher />
+        <h2 className="text-2xl font-bold text-foreground mb-2 mt-3">Laporan Belum Ditemukan</h2>
         <p className="text-muted-foreground text-sm max-w-md mb-8">
           Laporan belum tersedia. Periksa tautan yang kamu terima atau mulai tes baru.
         </p>
@@ -260,14 +262,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       {activeSessionId && (
         <div className="print:hidden bg-card border-b border-border px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
           <span className="text-primary font-medium">
-            Ada sesi tes lain yang belum selesai.
+            Ada sesi aktif lain di peramban ini.
           </span>
           <Button
             size="sm"
             onClick={() => navigate({ to: '/test', search: { id: activeSessionId } })}
             className="bg-primary text-primary-foreground font-bold hover:bg-primary text-xs h-7"
           >
-            Lanjutkan Tes Saya <ArrowRight className="w-3.5 h-3.5 ml-1" />
+            Buka sesi aktif <ArrowRight className="w-3.5 h-3.5 ml-1" />
           </Button>
         </div>
       )}
@@ -294,13 +296,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         </div>
 
         {/* Share Button for Current Tier */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SessionSwitcher currentId={ownedId} disabled={startingPrecision} />
           <Button
             onClick={() => setShareModalOpen(true)}
             className="bg-primary hover:bg-primary text-primary-foreground font-bold text-xs"
           >
             <Share2 className="w-3.5 h-3.5 mr-1.5" />
-            Bagikan Hasil Tier {currentTier}
+            <span>Bagikan<span className="max-sm:sr-only"> Hasil Tier {currentTier}</span></span>
           </Button>
           <Button
             variant="outline"
