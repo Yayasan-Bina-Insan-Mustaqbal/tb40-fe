@@ -8,6 +8,15 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+    /* Semantic colours shared by report text, chart legend, SVG and table. */
+    --warning: var(--color-amber-900);
+    --danger: var(--color-red-800);
+    --score-highest: rgb(255 100 100);
+    --score-high: rgb(255 225 98);
+    --score-medium: rgb(145 196 131);
+    --score-low: rgb(187 187 187);
+    --score-lowest: rgb(136 136 136);
+    --score-ink: var(--color-black);
     /* Earthy Light Theme Palette */
     --background: oklch(0.97 0.015 80); /* Warm Sand Ivory #FAF7F2 */
     --foreground: oklch(0.24 0.03 60);  /* Deep Umber #2C2623 */
@@ -45,6 +54,8 @@
 }
 
 .dark {
+    --warning: var(--color-amber-300);
+    --danger: var(--color-red-300);
     /* Midnight Dark Theme Palette */
     --background: oklch(0.14 0.015 240); /* Deep Slate Midnight #0F172A */
     --foreground: oklch(0.96 0.008 240); /* Cool Crisp White #F8FAFC */
@@ -76,6 +87,9 @@
 }
 
 @theme inline {
+    --color-warning: var(--warning);
+    --color-danger: var(--danger);
+    --color-score-ink: var(--score-ink);
     --font-sans: 'Manrope Variable', sans-serif;
     --font-heading: 'Roboto Slab Variable', serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -178,7 +192,22 @@
   display: none !important;
 }
 
+/* The supplied SVG templates encode text, connectors and empty slots
+   as presentation attributes. Keep their palette in sync with the report. */
+.structure-diagram svg { fill: currentColor; }
+.structure-diagram svg > rect:first-of-type { fill: var(--card); }
+.structure-diagram :is([fill="#000000"], [fill="#838fc4"]) { fill: currentColor; }
+.structure-diagram :is([stroke="#000000"], [stroke="#838fc4"]) { stroke: currentColor; }
+.structure-diagram [fill-opacity] { fill-opacity: 0.18; }
+.structure-diagram [fill^="var("]:not([fill-opacity]) {
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
 @media print {
+  .structure-diagram { --card: white; print-color-adjust: exact; }
+  .print-report .structure-diagram svg { max-height: 183mm; width: 100%; }
+
   @page tb40 {
     background: white;
     size: A4;

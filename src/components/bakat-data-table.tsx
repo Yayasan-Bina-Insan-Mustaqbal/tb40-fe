@@ -1,3 +1,4 @@
+import { scoreBand } from '@/lib/score-scale'
 import * as React from "react"
 import {
   flexRender,
@@ -54,23 +55,6 @@ export type BakatRow = {
   score: number
   groupName: string
   level: string
-  color: string
-}
-
-function getScoreBadgeColor(score: number): string {
-  if (score > 80) return "bg-[rgb(255,100,100)] text-white"
-  if (score > 60) return "bg-[rgb(255,225,98)] text-slate-900"
-  if (score > 40) return "bg-[rgb(145,196,131)] text-slate-900"
-  if (score > 20) return "bg-[rgb(187,187,187)] text-slate-900"
-  return "bg-[rgb(136,136,136)] text-white"
-}
-
-function getScoreLevel(score: number): string {
-  if (score > 80) return "Sangat Kuat"
-  if (score > 60) return "Kuat"
-  if (score > 40) return "Sedang"
-  if (score > 20) return "Lemah"
-  return "Sangat Lemah"
 }
 
 const columns: ColumnDef<BakatRow>[] = [
@@ -88,7 +72,7 @@ const columns: ColumnDef<BakatRow>[] = [
       </Button>
     ),
     cell: ({ row }) => (
-      <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold bg-primary/15 text-primary border border-primary/20">
+      <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold bg-muted text-foreground border border-primary/20">
         {row.getValue("rank")}
       </span>
     ),
@@ -132,7 +116,8 @@ const columns: ColumnDef<BakatRow>[] = [
       const score = row.getValue<number>("score")
       return (
         <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${getScoreBadgeColor(score)}`}
+          className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold text-score-ink"
+          style={{ backgroundColor: scoreBand(score).color }}
         >
           {score}%
         </span>
@@ -164,7 +149,7 @@ const columns: ColumnDef<BakatRow>[] = [
     header: "Level",
     cell: ({ row }) => {
       const score = row.original.score
-      const level = getScoreLevel(score)
+      const level = scoreBand(score).label
       return (
         <span className="text-[11px] font-medium text-muted-foreground">
           {level}
@@ -226,24 +211,24 @@ export function BakatDataTable({
     variant === "kekuatan"
       ? "text-primary"
       : variant === "kelemahan"
-        ? "text-amber-400"
+        ? "text-warning"
         : "text-primary"
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className={`text-lg font-bold ${accentColor}`}>{title}</h4>
           {subtitle && (
             <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
           )}
         </div>
-        <div className="print:hidden flex items-center gap-2">
+        <div className="print:hidden flex flex-wrap items-center gap-2">
           <Input
             placeholder="Cari bakat..."
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
-            className="h-8 w-40 text-xs bg-muted border-border"
+            className="h-8 w-40 text-xs bg-muted border-muted-foreground"
           />
           <Select
             value={
@@ -255,7 +240,7 @@ export function BakatDataTable({
                 ?.setFilterValue(v === "all" ? "" : v)
             }
           >
-            <SelectTrigger className="h-8 w-36 text-xs">
+            <SelectTrigger className="h-8 w-36 text-xs border-muted-foreground">
               <SelectValue placeholder="Semua Grup" />
             </SelectTrigger>
             <SelectContent>
@@ -319,12 +304,12 @@ export function BakatDataTable({
               <td>{rank}</td>
               <td>{name}</td>
               <td>
-                <span className={`score-color rounded px-2 font-bold ${getScoreBadgeColor(score)}`}>
+                <span className="score-color rounded px-2 font-bold" style={{ backgroundColor: scoreBand(score).color }}>
                   {score}%
                 </span>
               </td>
               <td>{groupName}</td>
-              <td>{getScoreLevel(score)}</td>
+              <td>{scoreBand(score).label}</td>
             </tr>
           ))}
         </tbody>

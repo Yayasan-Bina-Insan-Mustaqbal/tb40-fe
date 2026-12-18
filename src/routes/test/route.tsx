@@ -209,7 +209,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
   if (errorMsg && !submission) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
-        <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 mb-4">
+        <div className="p-4 rounded-full bg-rose-500/10 border border-rose-500/20 text-danger mb-4">
           <AlertTriangle className="w-8 h-8" />
         </div>
         <h2 className="text-2xl font-bold text-foreground mb-2">Terjadi Kesalahan Sesi</h2>
@@ -237,7 +237,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
       <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
 
         {isOffline && (
-          <div className="bg-amber-500/20 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-300 flex items-center justify-center gap-2">
+          <div className="bg-amber-500/20 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-warning flex items-center justify-center gap-2">
             <WifiOff className="w-4 h-4 animate-pulse" />
             <span>Koneksi Terputus — Mencoba menyimpan jawaban ke server di latar belakang...</span>
           </div>
@@ -245,7 +245,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
 
         <header className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-white">
+            <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-foreground">
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div>
@@ -298,12 +298,12 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
               <div className="p-3 rounded-xl bg-muted/60 border border-border space-y-2">
                 <Label className="text-xs font-semibold text-muted-foreground">Target Subjek Penilaian</Label>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" variant={!isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(false)}
-                    className={`text-xs h-9 ${!isObserver ? 'bg-primary text-primary-foreground font-bold' : 'border-border text-muted-foreground'}`}>
+                  <Button type="button" aria-pressed={!isObserver} variant={!isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(false)}
+                    className={`text-xs h-auto min-h-9 whitespace-normal ${!isObserver ? 'bg-primary hover:bg-primary text-primary-foreground font-bold' : 'border-muted-foreground text-foreground'}`}>
                     Diri Sendiri
                   </Button>
-                  <Button type="button" variant={isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(true)}
-                    className={`text-xs h-9 ${isObserver ? 'bg-accent text-white font-bold' : 'border-border text-muted-foreground'}`}>
+                  <Button type="button" aria-pressed={isObserver} variant={isObserver ? 'default' : 'outline'} onClick={() => setIsObserver(true)}
+                    className={`text-xs h-auto min-h-9 whitespace-normal ${isObserver ? 'bg-primary hover:bg-primary text-primary-foreground font-bold' : 'border-muted-foreground text-foreground'}`}>
                     Orang Lain / Anak
                   </Button>
                 </div>
@@ -313,12 +313,12 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
                   {isObserver ? 'Nama Subjek yang Diamati' : 'Nama Lengkap Anda'} *
                 </Label>
                 <Input id="subjectName" value={subjectName} onChange={(e) => setSubjectName(e.target.value)}
-                  placeholder="Contoh: Ahmad Budi" required className="bg-muted border-border text-foreground" />
+                  placeholder="Contoh: Ahmad Budi" required className="bg-muted border-muted-foreground text-foreground" />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="profileOrg" className="text-xs font-semibold text-muted-foreground">Lembaga</Label>
                 <Select value={orgSlug ?? 'none'} onValueChange={(value) => setOrgSlug(value === 'none' ? null : value)}>
-                  <SelectTrigger id="profileOrg" className="w-full">
+                  <SelectTrigger id="profileOrg" className="w-full border-muted-foreground">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -331,7 +331,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
                 <Label htmlFor="ageVal" className="text-xs font-semibold text-muted-foreground">Usia (Tahun) - Opsional</Label>
                 <Input id="ageVal" type="number" value={ageVal}
                   onChange={(e) => setAgeVal(e.target.value ? parseInt(e.target.value, 10) : '')}
-                  placeholder="Contoh: 25" className="bg-muted border-border text-foreground text-xs" />
+                  placeholder="Contoh: 25" className="bg-muted border-muted-foreground text-foreground text-xs" />
               </div>
               <DialogFooter className="pt-4">
                 <Button type="submit" disabled={profileSaving || !subjectName.trim()}

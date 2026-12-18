@@ -51,6 +51,13 @@ describe('Kepemilikan sesi', () => {
     expect(browserSession('mine').org).toBeUndefined()
   })
 
+  it('memuat identitas pemilik dari sesi tanpa meminta versi publik', async () => {
+    const data = { id: 'mine', subject_name: 'Fulan Ujicoba', age: 30, result: { julukan: 'Uji' } }
+    vi.mocked(getSubmission).mockResolvedValue(data)
+    expect((await loadReport({ id: 'mine' })).data).toEqual(data)
+    expect(getShareResult).not.toHaveBeenCalled()
+  })
+
   it('menampilkan laporan orang lain tanpa mengambil ulang data atau mengganti sesi', async () => {
     rememberSubmission('mine', slug)
     const shared = { result: { julukan: 'Peserta lain' }, status: 'complete' }

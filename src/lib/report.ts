@@ -24,7 +24,7 @@ export async function loadReport(search: ReportSearch) {
   if (!id) return { ...target, data: null }
 
   // The API client returns error payloads for network and HTTP failures.
-  const shared = search.id ? await getShareResult(id) : null
+  const shared = !target.ownedId ? await getShareResult(id) : null
   const useShare = shared && (!shared.id || shared.id === id) && hasResults(shared)
   const data = useShare ? shared : await getSubmission(id)
   if (!useShare && data.id !== id) return { ...target, data: null }

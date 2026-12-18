@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/dialog'
 import {
   Sparkles,
+  Flame,
+  Brain,
   Share2,
   Copy,
   CheckCircle2,
@@ -35,7 +37,10 @@ import { loadReport } from '@/lib/report'
 import { rememberSubmission } from '@/lib/submission-session'
 import { evaluateStep, submissionError, updateContact } from '@/lib/api-client'
 import { ModeToggle } from '@/components/mode-toggle'
-import { PrintFooter, PrintHeader, useReportPrint } from '@/components/print-report'
+import { PrintFooter, useReportPrint } from '@/components/print-report'
+import { dominantDomain, participantDetails } from '@/lib/participant'
+import { ParticipantCard } from '@/components/participant-card'
+import { ScoreLegend } from '@/components/score-legend'
 import { DomainChart } from '@/components/domain-chart'
 import { Tb40SvgChart } from '@/components/tb40-svg-chart'
 import type { BakatRow } from '@/components/bakat-data-table'
@@ -112,13 +117,13 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
     return () => { cancelled = true }
   }, [searchParams])
 
-  // Subject Name Fallback ("Anda" for tb40, "Kamu" for tb40anak)
-  const displaySubjectName = useMemo(() => {
-    if (searchParams.name && searchParams.name.trim() !== '') return searchParams.name.trim()
-    if (reportData?.subject_name && reportData.subject_name.trim() !== '') return reportData.subject_name.trim()
-    const isChild = searchParams.type === 'tb40anak' || reportData?.type === 'tb40anak'
-    return isChild ? 'Kamu' : 'Anda'
-  }, [searchParams, reportData])
+  const child = (reportData?.type || searchParams.type) === 'tb40anak'
+  const name = reportData ? reportData.subject_name?.trim() : searchParams.name?.trim()
+  const displaySubjectName = name || (child ? 'Kamu' : 'Anda')
+  const details = participantDetails(reportData)
+  const domain = dominantDomain(rankedCategories?.[0])
+  const DomainIcon = domain && { Karsa: Flame, Cipta: Brain, Rasa: Heart }[domain]
+  const summary = reportData?.result?.ringkasan_kepribadian || preliminary?.ringkasan_kepribadian
 
   const pillars: Array<{ id: string; name: string; score: number }> | undefined = reportData?.result?.pillars_40
   const precisionComplete = pillars?.length === 40
@@ -157,17 +162,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
     if (report?.id) url.searchParams.set('id', report.id)
     if (org.slug) url.searchParams.set('org', org.slug)
     url.searchParams.set('tier', String(currentTier).replace('tier_', ''))
-    url.searchParams.set('type', searchParams.type || reportData?.type || 'tb40')
-    if (displaySubjectName !== 'Anda' && displaySubjectName !== 'Kamu') {
-      url.searchParams.set('name', displaySubjectName)
-    }
+    url.searchParams.set('type', reportData?.type || searchParams.type || 'tb40')
     if (searchParams.t1) url.searchParams.set('t1', searchParams.t1)
     if (searchParams.t2) url.searchParams.set('t2', searchParams.t2)
     if (searchParams.t3) url.searchParams.set('t3', searchParams.t3)
     if (searchParams.t4) url.searchParams.set('t4', searchParams.t4)
 
     return url.toString()
-  }, [report?.id, org.slug, reportData, searchParams, currentTier, displaySubjectName])
+  }, [report?.id, org.slug, reportData, searchParams, currentTier])
 
   // Copy share URL to clipboard
   const handleCopyShareLink = () => {
@@ -242,7 +244,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           </Button>
           <Button
             onClick={() => navigate({ to: '/' })}
-            className="bg-accent hover:bg-accent text-white font-bold py-5"
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold py-5"
           >
             Mulai Tes Anak
           </Button>
@@ -252,18 +254,18 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
   }
 
   return (
-    <div className="print-report min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-white">
+    <div className="print-report min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-primary-foreground">
       
       {/* Floating Active Session Resume Banner */}
       {activeSessionId && (
-        <div className="print:hidden bg-gradient-to-r from-primary/15 to-indigo-900/60 border-b border-primary/30 px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
+        <div className="print:hidden bg-card border-b border-border px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
           <span className="text-primary font-medium">
-            💡 Kamu juga memiliki sesi tes yang belum selesai.
+            Ada sesi tes lain yang belum selesai.
           </span>
           <Button
             size="sm"
             onClick={() => navigate({ to: '/test', search: { id: activeSessionId } })}
-            className="bg-primary text-primary-foreground font-bold hover:bg-primary/80 text-xs h-7"
+            className="bg-primary text-primary-foreground font-bold hover:bg-primary text-xs h-7"
           >
             Lanjutkan Tes Saya <ArrowRight className="w-3.5 h-3.5 ml-1" />
           </Button>
@@ -271,21 +273,21 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       )}
 
       {/* Header Bar */}
-      <header className="print:hidden border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+      <header className="print:hidden border-b border-border bg-card px-4 py-3 flex flex-wrap gap-2 items-center justify-between sm:sticky top-0 z-20">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-white">
+          <Button variant="ghost" size="icon" aria-label="Kembali ke beranda" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="font-bold text-sm sm:text-base text-foreground">
+            <h1 className="font-bold text-sm sm:text-base text-foreground wrap-anywhere">
               Laporan Hasil Bakat TB40 — {displaySubjectName}
             </h1>
             {org.name && <p className="text-sm font-semibold">{org.name}</p>}
             <p className="text-xs text-muted-foreground">
               {legacyBadge ? (
-                <span className="text-amber-400 font-medium">ℹ️ {legacyBadge}</span>
+                <span className="text-warning font-medium">ℹ️ {legacyBadge}</span>
               ) : (
-                <>Tier {currentTier} • Versi {(searchParams.type || reportData?.type) === 'tb40anak' ? 'Anak' : 'Dewasa'}</>
+                <>Tier {currentTier} • Versi {child ? 'Anak' : 'Dewasa'}</>
               )}
             </p>
           </div>
@@ -305,7 +307,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             size="icon"
             aria-label="Cetak laporan"
             onClick={() => window.print()}
-            className="border-border text-muted-foreground hover:text-white"
+            className="border-border text-muted-foreground hover:text-foreground"
           >
             <Printer className="w-4 h-4" />
           </Button>
@@ -314,51 +316,51 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       </header>
 
       {snapshot && (
-        <PrintHeader
-          name={displaySubjectName}
-          org={org.name}
-          date={snapshot.date}
-          tier={String(currentTier)}
-          child={(searchParams.type || reportData?.type) === 'tb40anak'}
-        />
+        <header className="hidden print:flex justify-between gap-4 border-b-2 pb-3 mb-4 text-sm font-semibold">
+          <span>Laporan Hasil Bakat TB40</span>
+          <span>Dicetak {snapshot.date}</span>
+        </header>
       )}
       <main className="flex-1 container mx-auto px-4 py-8 max-w-4xl space-y-8">
-        
+        <ParticipantCard name={displaySubjectName} child={child} tier={currentTier} org={org.name} {...details} />
+
         {/* Calling Card Title Banner */}
-        <div className="bg-gradient-to-r from-primary/10 via-card to-indigo-900/50 border border-primary/30 rounded-3xl p-8 shadow-2xl relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-sm text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="space-y-2">
-            <span className="text-xs font-extrabold tracking-wider uppercase text-primary px-3 py-1 rounded-full bg-primary/10 border border-primary/20">
+            <span className="text-xs font-extrabold tracking-wider uppercase text-primary">
               Judul Panggilan Karakter
             </span>
             <h2 className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
               {reportData?.result?.julukan || reportData?.result?.panggilan || reportData?.halfway_report?.preliminary_results?.julukan || reportData?.halfway_report?.preliminary_results?.panggilan || 'Sang Pelaksana Tangguh & Tekun'}
             </h2>
-            <p className="text-muted-foreground text-sm max-w-xl leading-relaxed font-medium">
-              {reportData?.result?.ringkasan_kepribadian || reportData?.halfway_report?.preliminary_results?.ringkasan_kepribadian || `Gambaran karakter utama ${displaySubjectName} dalam mengeksekusi tugas, berinteraksi, dan mengoptimalkan potensi bakat.`}
+            <p className="text-foreground text-sm max-w-xl leading-relaxed font-medium">
+              {summary
+                ? `${displaySubjectName} ${summary.replace(/^Memiliki /, 'memiliki ')}`
+                : `Gambaran karakter utama ${displaySubjectName} dalam mengeksekusi tugas, berinteraksi, dan mengoptimalkan potensi bakat.`}
             </p>
           </div>
-
-          <div className="print:hidden w-24 h-24 rounded-2xl bg-gradient-to-tr from-primary to-accent p-0.5 shadow-xl shrink-0">
-            <div className="w-full h-full bg-background rounded-[14px] flex items-center justify-center text-primary">
-              <Sparkles className="w-10 h-10" />
+          {DomainIcon && (
+            <div className="shrink-0 rounded-2xl border border-border bg-muted p-4 text-center">
+              <DomainIcon aria-hidden className="mx-auto size-10 text-primary" />
+              <p className="mt-2 text-xs font-bold text-foreground">Dominan: {domain}</p>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Extreme Ego / Energy Warning Banner */}
         {egoWarning && (
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-6 flex items-start gap-4">
-            <div className="p-3 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+          <div className="bg-warning/5 border border-warning rounded-2xl p-6 flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-warning/10 text-warning shrink-0 mt-0.5">
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h4 className="font-bold text-amber-300 text-base">
+              <h4 className="font-bold text-warning text-base">
                 ⚠️ {egoWarning.title}
               </h4>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 {egoWarning.definisi}
               </p>
-              <p className="text-xs font-semibold text-amber-400 pt-1">
+              <p className="text-xs font-semibold text-warning pt-1">
                 💡 Solusi Perbaikan: {egoWarning.solusi_perbaiki}
               </p>
             </div>
@@ -367,7 +369,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* Gaya Belajar & Bahasa Hati Overview */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
-          <div className="bg-card/80 border border-border rounded-2xl p-6 space-y-3">
+          <div className="bg-card border border-border rounded-2xl p-6 space-y-3">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
                 <BookOpen className="w-5 h-5" />
@@ -384,9 +386,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             </p>
           </div>
 
-          <div className="bg-card/80 border border-border rounded-2xl p-6 space-y-3">
+          <div className="bg-card border border-border rounded-2xl p-6 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-accent/10 text-accent border border-accent/20">
+              <div className="p-2.5 rounded-xl bg-muted text-danger border border-border">
                 <Heart className="w-5 h-5" />
               </div>
               <div>
@@ -406,21 +408,12 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* 6 DOMAIN BAR GRAPH SECTION */}
         {rankedCategories && (
-          <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-bold text-foreground">Pemetaan 6 Kategori Bakat Utama</h3>
               <span className="text-xs text-primary font-semibold font-mono">Tier 2 Verified</span>
             </div>
             
-            {/* 5 Color Bands Legend */}
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(255,100,100)]"></span> Sangat Kuat (&gt;80%)</span>
-              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(255,225,98)]"></span> Kuat (&gt;60%)</span>
-              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(145,196,131)]"></span> Sedang (&gt;40%)</span>
-              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(187,187,187)]"></span> Lemah (&gt;20%)</span>
-              <span className="flex items-center gap-1.5"><span className="score-color w-3 h-3 rounded bg-[rgb(136,136,136)]"></span> Sangat Lemah (≤20%)</span>
-            </div>
-
             <DomainChart rankedCategories={rankedCategories} />
           </div>
         )}
@@ -440,14 +433,13 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               score: item.score ?? 0,
               groupName: item.group_name || item.groupName || '—',
               level: item.kekuatan || '',
-              color: item.color || 'rgb(136, 136, 136)',
             }))
 
           const strengthRows = toRows(topBakat)
           const weaknessRows = toRows(weakBakat)
 
           return (
-            <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+            <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
               <div>
                 <span className="text-xs font-bold text-primary uppercase tracking-wider">Pendalaman 18 Sub-Grup</span>
                 <h3 className="text-2xl font-bold text-foreground mt-1">Profil Kekuatan & Kelemahan Bakat</h3>
@@ -496,17 +488,15 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
           const resData = reportData?.result || reportData?.halfway_report?.preliminary_results
           if (!resData) return null
           return (
-            <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+              <div className="flex flex-wrap gap-3 items-center justify-between">
                 <div>
                   <span className="text-xs font-bold text-primary uppercase tracking-wider">Peta Bakat TB40</span>
                   <h3 className="text-xl font-bold text-foreground mt-1">Diagram Struktur Bakat (40 Pilar)</h3>
-                  <p className="print:hidden text-sm text-muted-foreground mt-1">
-                    Visualisasi pohon bakat berdasarkan40 pilar dengan warna berdasarkan skor kekuatan.
-                  </p>
                 </div>
                 <div className="print:hidden flex rounded-xl bg-muted p-1 border border-border">
                   <button
+                    aria-pressed={svgMode === 'ranked'}
                     onClick={() => setSvgMode('ranked')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                       svgMode === 'ranked' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
@@ -515,6 +505,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                     Rangking
                   </button>
                   <button
+                    aria-pressed={svgMode === 'actual'}
                     onClick={() => setSvgMode('actual')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                       svgMode === 'actual' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
@@ -524,9 +515,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                   </button>
                 </div>
               </div>
+              <ScoreLegend ranked={svgMode === 'ranked'} structure />
               <div className="print:p-0 print:border-0 print:overflow-visible w-full flex justify-center p-4 bg-background rounded-2xl border border-border overflow-x-auto">
                 <Tb40SvgChart
-                  forceLight={snapshot !== null}
                   result={resData}
                   template={svgMode === 'actual' ? 'tb40.svg' : 'tb40byRank.svg'}
                   className="w-full max-w-2xl print:max-w-none"
@@ -552,9 +543,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* Peringatan Karakter Tercela (Potensi Lalai vs Berlebihan) */}
         {neglectWarnings.length > 0 && (
-          <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
             <div>
-              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">Peta Kesadaran Diri & Solusi</span>
+              <span className="text-xs font-bold text-warning uppercase tracking-wider">Peta Kesadaran Diri & Solusi</span>
               <h3 className="text-2xl font-bold text-foreground mt-1">Peringatan Karakter Tercela & Solusi Perbaiki</h3>
               <p className="text-sm text-muted-foreground mt-1">
                 Peta potensi perilaku tercela yang dapat muncul apabila bakat terkuat tidak dikendalikan dengan nilai moral dan agama.
@@ -565,14 +556,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
               
               {/* Potensi Lalai */}
               <div className="space-y-4">
-                <h4 className="text-sm font-bold text-amber-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-amber-400" /> Potensi Akibat Lalai (Laxity)
+                <h4 className="text-sm font-bold text-warning flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-warning" /> Potensi Akibat Lalai (Laxity)
                 </h4>
                 <div className="space-y-3">
                   {neglectWarnings.map((w: any, i: number) => (
                     <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
-                      <div className="flex justify-between items-center">
-                        <h5 className="font-bold text-sm text-amber-400">{w.nama || w.category_name}</h5>
+                      <div className="flex flex-wrap gap-1 justify-between items-center">
+                        <h5 className="font-bold text-sm text-warning">{w.nama || w.category_name}</h5>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
@@ -584,14 +575,14 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
               {/* Potensi Berlebihan */}
               <div className="space-y-4">
-                <h4 className="text-sm font-bold text-red-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-red-400" /> Potensi Akibat Berlebihan (Excess)
+                <h4 className="text-sm font-bold text-danger flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-danger" /> Potensi Akibat Berlebihan (Excess)
                 </h4>
                 <div className="space-y-3">
                   {excessWarnings.map((w: any, i: number) => (
                     <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
-                      <div className="flex justify-between items-center">
-                        <h5 className="font-bold text-sm text-red-400">{w.nama || w.category_name}</h5>
+                      <div className="flex flex-wrap gap-1 justify-between items-center">
+                        <h5 className="font-bold text-sm text-danger">{w.nama || w.category_name}</h5>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
@@ -606,7 +597,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
         )}
 
         {/* Dynamic Career & Educational Guidance Compilation */}
-        <div className="bg-card/90 border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
           <div>
             <span className="text-xs font-bold text-primary uppercase tracking-wider">Rekomendasi Kompilasi Bakat</span>
             <h3 className="text-2xl font-bold text-foreground mt-1">Panduan Karir & Pendidikan</h3>
@@ -626,7 +617,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 {(reportData?.result?.recommended_profesi || reportData?.halfway_report?.preliminary_results?.recommended_profesi || careerRecommendations.map(c => c.role)).map((role: string, i: number) => {
                   const emojis = ['💼', '🏗️', '📊', '🎯', '🔬', '🎨', '⚖️', '🏥', '💡', '📈']
                   return (
-                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-muted border border-border text-foreground font-semibold text-xs">
                       <span className="print:hidden">{emojis[i % emojis.length]} </span>{role}
                     </span>
                   )
@@ -643,7 +634,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 {(reportData?.result?.recommended_jurusan || reportData?.halfway_report?.preliminary_results?.recommended_jurusan || educationRecommendations.map(e => e.major)).map((major: string, i: number) => {
                   const emojis = ['🎓', '📚', '🧪', '💻', '🌍', '🧠', '📐', '🌱', '🩺', '🎭']
                   return (
-                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-primary/10 border border-primary/20 text-primary font-semibold text-xs">
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-muted border border-border text-foreground font-semibold text-xs">
                       <span className="print:hidden">{emojis[i % emojis.length]} </span>{major}
                     </span>
                   )
@@ -662,7 +653,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 <Lock className="w-6 h-6" />
               </div>
               <div>
-                <h4 className="font-bold text-foreground">Kunci & Amankan Jawaban Anda</h4>
+                <h4 className="font-bold text-foreground">Kunci & Amankan Jawaban {displaySubjectName}</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Masukkan email atau WhatsApp untuk mengamankan data tes agar bisa dilanjutkan kapan saja.
                 </p>
@@ -679,9 +670,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
 
         {/* TIER 4 PRECISION MODE CTA CARD */}
         {ownedId && tier3Complete && !precisionComplete && (
-          <div className="print:hidden p-6 rounded-2xl bg-card text-card-foreground border border-border flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
+          <div className="print:hidden p-6 rounded-2xl bg-card text-card-foreground border border-primary flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-xl bg-muted text-primary">
+              <div className="p-3 rounded-xl bg-primary text-primary-foreground">
                 <Sparkles className="w-6 h-6" />
               </div>
               <div>
@@ -694,7 +685,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
             <Button
               disabled={startingPrecision}
               onClick={startPrecision}
-              className="bg-primary text-primary-foreground hover:bg-primary hover:underline font-bold whitespace-normal h-auto text-sm py-2.5 px-4"
+              className="bg-primary text-primary-foreground hover:bg-primary hover:underline font-bold whitespace-normal h-auto text-sm py-3 px-4 w-full sm:w-auto sm:max-w-xs"
             >
               {startingPrecision ? 'Memuat pertanyaan…' : reportData?.status === 'incomplete'
                 ? 'Lanjutkan Presisi Mode Tier 4 (40 Pilar)' : 'Presisi Mode Tier 4 (40 Pilar) 🎯'}
@@ -730,9 +721,9 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 <Input
                   readOnly
                   value={currentShareUrl}
-                  className="bg-muted border-border text-xs font-mono text-primary"
+                  className="bg-muted border-muted-foreground text-xs font-mono text-foreground"
                 />
-                <Button onClick={handleCopyShareLink} className="bg-primary text-primary-foreground font-bold shrink-0">
+                <Button onClick={handleCopyShareLink} aria-label="Salin tautan" className="bg-primary hover:bg-primary text-primary-foreground font-bold shrink-0">
                   {copied ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
@@ -758,7 +749,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="nama@email.com"
-                className="bg-muted border-border text-foreground text-xs"
+                className="bg-muted border-muted-foreground text-foreground text-xs"
               />
             </div>
             <div className="space-y-1.5">
@@ -768,7 +759,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 placeholder="+6281234567890"
-                className="bg-muted border-border text-foreground text-xs"
+                className="bg-muted border-muted-foreground text-foreground text-xs"
               />
             </div>
             <DialogFooter className="pt-2">
@@ -784,7 +775,7 @@ function ResultPage({ searchParams }: { searchParams: Record<string, string | un
       <Dialog open={conflictModalOpen} onOpenChange={setConflictModalOpen}>
         <DialogContent className="bg-card border-border text-foreground max-w-lg">
           <DialogHeader>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-2">
+            <div className="w-10 h-10 rounded-xl bg-warning/10 text-warning flex items-center justify-center mb-2">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <DialogTitle className="text-xl font-bold text-foreground">
