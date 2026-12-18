@@ -1,6 +1,6 @@
 export const orgs = [
   { slug: 'yayasan-bina-insan-mustaqbal', name: 'Yayasan Bina Insan Mustaqbal' },
-  { slug: 'rumah-belajar-al-fitrah', name: 'Rumah Belajar Al Fitrah' },
+  { slug: 'rumah-belajar-al-fitrah', name: 'Rumah Belajar Al Fithrah' },
 ] as const
 
 export function findOrg(slug: unknown) {

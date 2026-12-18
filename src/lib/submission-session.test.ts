@@ -105,7 +105,7 @@ it('mengutamakan nama dari API, lalu ID, URL, dan lembaga sesi yang dikenal', ()
   const other = 'yayasan-bina-insan-mustaqbal'
   expect(resolveOrg({ org_name: 'Nama API', org_id: other }, slug).name).toBe('Nama API')
   expect(resolveOrg({ org_id: other }, slug).name).toBe('Yayasan Bina Insan Mustaqbal')
-  expect(resolveOrg(null, slug).name).toBe('Rumah Belajar Al Fitrah')
+  expect(resolveOrg(null, slug).name).toBe('Rumah Belajar Al Fithrah')
   expect(resolveOrg(null, 'unknown', slug).slug).toBe(slug)
   expect(resolveOrg(null, 'unknown').name).toBeUndefined()
 })

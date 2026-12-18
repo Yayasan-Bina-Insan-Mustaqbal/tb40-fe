@@ -1,6 +1,6 @@
 # Lembaga pada laporan TB-40
 
-Tautan siap pakai untuk Rumah Belajar Al Fitrah adalah [/?org=rumah-belajar-al-fitrah](https://tb40.insanmustaqbal.or.id/?org=rumah-belajar-al-fitrah).
+Tautan siap pakai untuk Rumah Belajar Al Fithrah adalah [/?org=rumah-belajar-al-fitrah](https://tb40.insanmustaqbal.or.id/?org=rumah-belajar-al-fitrah).
 
 Parameter `org` berlaku saat kamu memulai tes baru. Melanjutkan tes lama tidak mengubah lembaganya. Daftar slug yang dikenal ada di `src/lib/orgs.ts`. Peramban menyimpan slug per ID sesi dan menyertakannya dalam tautan serta kode QR laporan. Slug yang tidak dikenal diabaikan.
 
@@ -10,7 +10,7 @@ Parameter `org` berlaku saat kamu memulai tes baru. Melanjutkan tes lama tidak m
 
    | slug | name |
    | --- | --- |
-   | rumah-belajar-al-fitrah | Rumah Belajar Al Fitrah |
+   | rumah-belajar-al-fitrah | Rumah Belajar Al Fithrah |
    | yayasan-bina-insan-mustaqbal | Yayasan Bina Insan Mustaqbal |
 
 2. Tambahkan relasi opsional `org_id` pada `submissions` ke satu rekaman `organizations`. Pada `POST /api/v0.3/submissions`, terima `org_id` berupa **slug**, cari rekaman berdasarkan slug, lalu simpan ID internal PocketBase sebagai relasi. Abaikan slug yang tidak dikenal. Sesi tanpa lembaga tetap sah. Pertahankan relasi saat memperbarui profil, kontak, dan jawaban.
