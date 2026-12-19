@@ -1,5 +1,7 @@
 # Analytics Database Architecture
 
+> Historical reference for the former SQLite3 service. TB40 switched to PocketBase in commit `a138af5`.
+
 ## Overview
 
 The TB40 analytics system uses SQLite3 for persistent storage of test sessions, answers, and results. This document details the complete database schema, API endpoints, and data flow.
@@ -796,9 +798,7 @@ Beyond that, consider:
 ## Related Documentation
 
 - [API Server Setup](./API_SERVER_SETUP.md)
-- [Analytics Dashboard](./ANALYTICS_DASHBOARD.md)
 - [Deployment Guide](./DEPLOYMENT.md)
-- [Incident Report: Analytics API](../INCIDENT_ANALYTICS_API.md)
 
 ---
 

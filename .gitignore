@@ -17,3 +17,6 @@ todos.json
 # test artifacts
 test-results/
 .env
+trace_adaptive
+trace_core
+trace_extracted

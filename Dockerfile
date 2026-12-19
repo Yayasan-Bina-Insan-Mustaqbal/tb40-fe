@@ -1,21 +1,39 @@
-FROM node:20-alpine
+FROM node:22-alpine AS builder
 
-# Install pnpm
 RUN npm install -g pnpm
 
 WORKDIR /app
 
-# Copy dependency files
+# Copy dependency manifests
 COPY package.json pnpm-lock.yaml* ./
 
 # Install dependencies
-RUN pnpm install
+RUN pnpm install --frozen-lockfile --config.strict-dep-builds=false
 
 # Copy application files
 COPY . .
 
-# Expose Vite dev port 3000
-EXPOSE 3000
+# Build for production
+RUN pnpm build
 
-# Start dev server bound to all interfaces
-CMD ["pnpm", "dev", "--host"]
+# Production runner stage
+FROM node:22-alpine AS runner
+
+RUN npm install -g pnpm
+
+WORKDIR /app
+
+# Copy server build
+COPY --from=builder /app/dist/server ./dist/server
+
+# Copy static assets to public folder
+COPY --from=builder /app/dist/client ./public
+
+# Copy package manifests & node_modules
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+
+EXPOSE 3030
+
+# Start SSR production server
+CMD ["pnpm", "start", "--port", "3030", "--host", "0.0.0.0"]

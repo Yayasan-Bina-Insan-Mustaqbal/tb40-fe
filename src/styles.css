@@ -8,72 +8,88 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-    --background: oklch(0.985 0.004 70);
-    --foreground: oklch(0.24 0.01 70);
-    --card: oklch(0.975 0.005 70);
-    --card-foreground: oklch(0.24 0.01 70);
-    --popover: oklch(0.985 0.004 70);
-    --popover-foreground: oklch(0.24 0.01 70);
-    --primary: oklch(0.50 0.04 120);
-    --primary-foreground: oklch(0.985 0.004 70);
-    --secondary: oklch(0.92 0.006 70);
-    --secondary-foreground: oklch(0.28 0.01 70);
-    --muted: oklch(0.94 0.006 70);
-    --muted-foreground: oklch(0.48 0.01 70);
-    --accent: oklch(0.90 0.01 120);
-    --accent-foreground: oklch(0.35 0.04 120);
-    --destructive: oklch(0.55 0.12 35);
-    --destructive-foreground: oklch(0.985 0.004 70);
-    --border: oklch(0.88 0.006 70);
-    --input: oklch(0.88 0.006 70);
-    --ring: oklch(0.50 0.04 120);
-    --chart-1: oklch(0.60 0.06 120);
-    --chart-2: oklch(0.52 0.08 70);
-    --chart-3: oklch(0.65 0.05 45);
-    --chart-4: oklch(0.45 0.08 10);
-    --chart-5: oklch(0.35 0.05 120);
+    /* Semantic colours shared by report text, chart legend, SVG and table. */
+    --warning: var(--color-amber-900);
+    --danger: var(--color-red-800);
+    --score-highest: rgb(255 100 100);
+    --score-high: rgb(255 225 98);
+    --score-medium: rgb(145 196 131);
+    --score-low: rgb(187 187 187);
+    --score-lowest: rgb(136 136 136);
+    --score-ink: var(--color-black);
+    /* Earthy Light Theme Palette */
+    --background: oklch(0.97 0.015 80); /* Warm Sand Ivory #FAF7F2 */
+    --foreground: oklch(0.24 0.03 60);  /* Deep Umber #2C2623 */
+    --card: oklch(0.99 0.008 80);        /* Warm Alabaster White #FFFFFF */
+    --card-foreground: oklch(0.24 0.03 60);
+    --popover: oklch(0.98 0.010 80);
+    --popover-foreground: oklch(0.24 0.03 60);
+    --primary: oklch(0.48 0.10 145);     /* Earthy Forest Sage #3F5E4D */
+    --primary-foreground: oklch(0.98 0.008 80);
+    --secondary: oklch(0.93 0.02 75);    /* Soft Warm Ochre #EFEAE1 */
+    --secondary-foreground: oklch(0.30 0.04 60);
+    --muted: oklch(0.94 0.015 75);
+    --muted-foreground: oklch(0.48 0.03 60);
+    --accent: oklch(0.60 0.14 45);       /* Warm Terracotta Accent #C86D51 */
+    --accent-foreground: oklch(0.98 0.008 80);
+    --destructive: oklch(0.55 0.15 25);
+    --destructive-foreground: oklch(0.98 0.008 80);
+    --border: oklch(0.89 0.02 75);       /* Warm Sand Border #E2DCD2 */
+    --input: oklch(0.89 0.02 75);
+    --ring: oklch(0.48 0.10 145);
+    --chart-1: oklch(0.48 0.10 145);
+    --chart-2: oklch(0.60 0.14 45);
+    --chart-3: oklch(0.65 0.10 80);
+    --chart-4: oklch(0.52 0.08 30);
+    --chart-5: oklch(0.40 0.06 145);
     --radius: 0.75rem;
-    --sidebar: oklch(0.985 0.004 70);
-    --sidebar-foreground: oklch(0.24 0.01 70);
-    --sidebar-primary: oklch(0.50 0.04 120);
-    --sidebar-primary-foreground: oklch(0.985 0.004 70);
-    --sidebar-accent: oklch(0.90 0.01 120);
-    --sidebar-accent-foreground: oklch(0.35 0.04 120);
-    --sidebar-border: oklch(0.88 0.006 70);
-    --sidebar-ring: oklch(0.50 0.04 120);
+    --sidebar: oklch(0.97 0.015 80);
+    --sidebar-foreground: oklch(0.24 0.03 60);
+    --sidebar-primary: oklch(0.48 0.10 145);
+    --sidebar-primary-foreground: oklch(0.98 0.008 80);
+    --sidebar-accent: oklch(0.93 0.02 75);
+    --sidebar-accent-foreground: oklch(0.30 0.04 60);
+    --sidebar-border: oklch(0.89 0.02 75);
+    --sidebar-ring: oklch(0.48 0.10 145);
 }
 
 .dark {
-    --background: oklch(0.18 0.006 70);
-    --foreground: oklch(0.94 0.006 70);
-    --card: oklch(0.20 0.008 70);
-    --card-foreground: oklch(0.94 0.006 70);
-    --popover: oklch(0.18 0.006 70);
-    --popover-foreground: oklch(0.94 0.006 70);
-    --primary: oklch(0.62 0.05 120);
-    --primary-foreground: oklch(0.18 0.006 70);
-    --secondary: oklch(0.24 0.008 70);
-    --secondary-foreground: oklch(0.94 0.006 70);
-    --muted: oklch(0.24 0.008 70);
-    --muted-foreground: oklch(0.65 0.006 70);
-    --accent: oklch(0.26 0.02 120);
-    --accent-foreground: oklch(0.85 0.04 120);
-    --destructive: oklch(0.55 0.12 35);
-    --destructive-foreground: oklch(0.94 0.006 70);
-    --border: oklch(0.28 0.008 70);
-    --input: oklch(0.28 0.008 70);
-    --ring: oklch(0.62 0.05 120);
-    --sidebar: oklch(0.20 0.008 70);
-    --sidebar-foreground: oklch(0.94 0.006 70);
-    --sidebar-primary: oklch(0.62 0.05 120);
-    --sidebar-primary-foreground: oklch(0.18 0.006 70);
-    --sidebar-accent: oklch(0.26 0.02 120);
-    --sidebar-accent-foreground: oklch(0.85 0.04 120);
-    --sidebar-border: oklch(0.28 0.008 70);
-    --sidebar-ring: oklch(0.62 0.05 120);
+    --warning: var(--color-amber-300);
+    --danger: var(--color-red-300);
+    /* Midnight Dark Theme Palette */
+    --background: oklch(0.14 0.015 240); /* Deep Slate Midnight #0F172A */
+    --foreground: oklch(0.96 0.008 240); /* Cool Crisp White #F8FAFC */
+    --card: oklch(0.18 0.018 240);       /* Slate-900 Card #1E293B */
+    --card-foreground: oklch(0.96 0.008 240);
+    --popover: oklch(0.16 0.018 240);
+    --popover-foreground: oklch(0.96 0.008 240);
+    --primary: oklch(0.68 0.14 175);     /* Bright Teal-Emerald #14B8A6 */
+    --primary-foreground: oklch(0.14 0.015 240);
+    --secondary: oklch(0.22 0.02 240);
+    --secondary-foreground: oklch(0.96 0.008 240);
+    --muted: oklch(0.22 0.02 240);
+    --muted-foreground: oklch(0.65 0.01 240);
+    --accent: oklch(0.26 0.03 175);
+    --accent-foreground: oklch(0.88 0.08 175);
+    --destructive: oklch(0.55 0.15 25);
+    --destructive-foreground: oklch(0.96 0.008 240);
+    --border: oklch(0.25 0.02 240);
+    --input: oklch(0.25 0.02 240);
+    --ring: oklch(0.68 0.14 175);
+    --sidebar: oklch(0.18 0.018 240);
+    --sidebar-foreground: oklch(0.96 0.008 240);
+    --sidebar-primary: oklch(0.68 0.14 175);
+    --sidebar-primary-foreground: oklch(0.14 0.015 240);
+    --sidebar-accent: oklch(0.26 0.03 175);
+    --sidebar-accent-foreground: oklch(0.88 0.08 175);
+    --sidebar-border: oklch(0.25 0.02 240);
+    --sidebar-ring: oklch(0.68 0.14 175);
 }
 
 @theme inline {
+    --color-warning: var(--warning);
+    --color-danger: var(--danger);
+    --color-score-ink: var(--score-ink);
     --font-sans: 'Manrope Variable', sans-serif;
     --font-heading: 'Roboto Slab Variable', serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -174,4 +190,123 @@
 .rdp-dropdown_root .rdp-caption_label,
 .rdp-dropdown_root .rdp-chevron {
   display: none !important;
+}
+
+/* The supplied SVG templates encode text, connectors and empty slots
+   as presentation attributes. Keep their palette in sync with the report. */
+.structure-diagram svg { fill: currentColor; }
+.structure-diagram svg > rect:first-of-type { fill: var(--card); }
+.structure-diagram :is([fill="#000000"], [fill="#838fc4"]) { fill: currentColor; }
+.structure-diagram :is([stroke="#000000"], [stroke="#838fc4"]) { stroke: currentColor; }
+.structure-diagram [fill-opacity] { fill-opacity: 0.18; }
+.structure-diagram [fill^="var("]:not([fill-opacity]) {
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+@media print {
+  .structure-diagram { --card: white; print-color-adjust: exact; }
+  .print-report .structure-diagram svg { max-height: 183mm; width: 100%; }
+
+  @page tb40 {
+    background: white;
+    size: A4;
+    margin: 14mm;
+
+    @bottom-right {
+      content: counter(page) " / " counter(pages);
+      font: 9pt sans-serif;
+      color: #475569;
+    }
+  }
+
+  html:has(.print-report),
+  body:has(.print-report) {
+    background: white;
+    color-scheme: light;
+  }
+
+  body:has(.print-report) > :not(.print-report, :has(.print-report)) {
+    display: none;
+  }
+
+  .print-report {
+    page: tb40;
+    display: block;
+    min-height: auto;
+    background: white;
+    color: #172333;
+    overflow-wrap: anywhere;
+  }
+
+  .print-report :where(*) {
+    color: inherit;
+    border-color: #c5cdd6;
+    background-image: none;
+    box-shadow: none;
+    filter: none;
+    backdrop-filter: none;
+  }
+
+  .print-report :where(:not(.score-color)) {
+    background-color: transparent;
+  }
+
+  .print-report .score-color {
+    print-color-adjust: exact;
+  }
+
+  .print-report main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .print-report main > div {
+    margin-block: 0 4mm;
+    padding: 4mm;
+    border-radius: 2mm;
+  }
+
+  .print-report :is(main > div, .border, tr, svg, article) {
+    break-inside: avoid;
+  }
+
+  .print-report :is(header, h1, h2, h3, h4, h5, div:has(> h3)) {
+    break-after: avoid;
+  }
+
+  .print-report footer {
+    break-before: avoid;
+  }
+
+  .print-report article:not(:last-child) {
+    break-after: page;
+  }
+
+  .print-report main h2 {
+    margin-top: 2mm;
+    font-size: 18pt;
+  }
+
+  .print-report main h3 {
+    font-size: 13pt;
+  }
+
+  .print-report main .border.p-6,
+  .print-report main .border.p-4 {
+    padding: 3mm;
+    border-radius: 2mm;
+  }
+
+  .print-report main :is(.space-y-6, .space-y-4) > :not(:last-child) {
+    margin-block-end: 2mm;
+  }
+
+  .print-report main p {
+    line-height: 1.4;
+  }
+
+  .print-report :is(th, td) {
+    padding: 1mm 2mm;
+  }
 }

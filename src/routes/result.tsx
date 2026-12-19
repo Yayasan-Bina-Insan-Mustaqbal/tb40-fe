@@ -1,10 +1,8 @@
-import posthog from "posthog-js"
-import { useState, useEffect, useRef } from "react"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import LZString from "lz-string"
-import { QRCodeSVG } from "qrcode.react"
-import { BarChart as EBarChart } from "@devstool/shadcn-echarts"
-import { Button } from "@/components/ui/button"
+import { useState, useEffect, useMemo } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogContent,
@@ -12,2525 +10,815 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from "@/components/ui/dialog"
+} from '@/components/ui/dialog'
 import {
   Sparkles,
-  Printer,
-  TrendingUp,
+  Flame,
   Brain,
-  MessageSquare,
-  Search,
-  BookOpen,
-  Heart,
-  Undo2,
-  FileText,
-  HelpCircle,
-  RotateCcw,
-  AlertTriangle,
-  ArrowRight,
   Share2,
   Copy,
-  Check,
-  BarChart2,
-} from "lucide-react"
+  CheckCircle2,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Heart,
+  Briefcase,
+  GraduationCap,
+  ShieldAlert,
+  Loader2,
+  Lock,
+  Printer,
+  Search,
+} from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { toast } from 'sonner'
+import { resolveOrg } from '@/lib/orgs'
+import { loadReport } from '@/lib/report'
+import { rememberSubmission } from '@/lib/submission-session'
+import { evaluateStep, submissionError, updateContact } from '@/lib/api-client'
+import { SessionSwitcher } from '@/components/session-switcher'
+import { ModeToggle } from '@/components/mode-toggle'
+import { PrintFooter, useReportPrint } from '@/components/print-report'
+import { dominantDomain, participantDetails } from '@/lib/participant'
+import { ParticipantCard } from '@/components/participant-card'
+import { ScoreLegend } from '@/components/score-legend'
+import { DomainChart } from '@/components/domain-chart'
+import { Tb40SvgChart } from '@/components/tb40-svg-chart'
+import type { BakatRow } from '@/components/bakat-data-table'
+import { BakatDataTable } from '@/components/bakat-data-table'
 
-export const Route = createFileRoute("/result")({ component: ResultPage })
+export const Route = createFileRoute('/result')({
+  component: ResultRoute,
+  validateSearch: (search: Record<string, unknown>): Record<string, string | undefined> => {
+    const params: Record<string, string | undefined> = {}
+    for (const key of ['id', 'tier', 'type', 'name', 't1', 't2', 't3', 't4', 'version', 'org']) {
+      const value = search[key]
+      if (value !== undefined) {
+        params[key] = typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+      }
+    }
+    return params
+  },
+})
 
-function ResultPage() {
+function ResultRoute() {
+  const search = Route.useSearch()
+  return <ResultPage key={JSON.stringify(search)} searchParams={search} />
+}
+
+function ResultPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const navigate = useNavigate()
+  const { snapshot } = useReportPrint()
+  const [report, setReport] = useState<Awaited<ReturnType<typeof loadReport>> | null>(null)
+  const [failed, setFailed] = useState(false)
+  const reportData = report?.data
+  const preliminary = reportData?.halfway_report?.preliminary_results
+  const egoWarning = reportData?.result?.ego_warning || preliminary?.ego_warning
+  const rankedCategories = reportData?.result?.ranked_categories || preliminary?.ranked_categories
+  const heartLanguage = reportData?.result?.highest_bahasa_hati
+  const neglectWarnings = reportData?.result?.lalai_warnings || preliminary?.lalai_warnings || []
+  const excessWarnings = reportData?.result?.lebih_warnings || preliminary?.lebih_warnings || []
+  const ownedId = report?.ownedId
+  const activeSessionId = report?.resumeId
+  const org = resolveOrg(reportData, searchParams.org, report?.org)
+  const legacyBadge = ['v0.1', '1'].includes(searchParams.version ?? '') ? 'Versi v0.1 (40 Pilar)'
+    : ['v0.2', '2'].includes(searchParams.version ?? '') ? 'Versi v0.2 (Adaptif)' : null
+  const [svgMode, setSvgMode] = useState<'ranked' | 'actual'>('ranked')
 
-  // Local Data State
-  const [umum, setUmum] = useState<any>(null)
-  const [tb40Result, setTb40Result] = useState<any>(null)
-  const [tb40ResultRanked, setTb40ResultRanked] = useState<any>(null)
-  const [tb40Presentation, setTb40Presentation] = useState<any>(null)
+  // QR Code & Share Modal State
+  const [shareModalOpen, setShareModalOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
 
-  // v0.2 States
-  const [isV2, setIsV2] = useState(false)
-  const [v2Result, setV2Result] = useState<any>(null)
+  // Data Conflict Resolution State (DB vs URL)
+  const [conflictModalOpen, setConflictModalOpen] = useState(false)
+  const dbSubmissionData = reportData
 
-  // UI State
-  const [activeSection, setActiveSection] = useState("ringkasan")
-  const [isCalculating, setIsCalculating] = useState(false)
-  const [showShareModal, setShowShareModal] = useState(false)
-  const [shareUrl, setShareUrl] = useState("")
-  const [isCopied, setIsCopied] = useState(false)
-
-  const [chart1Mode, setChart1Mode] = useState<"score" | "rank">("score")
-  const [chart2Mode, setChart2Mode] = useState<"score" | "rank">("score")
-
-  const [mapTab, setMapTab] = useState<"score" | "rank" | "both">("both")
-  const [searchTerm, setSearchTerm] = useState("")
-  const [filterBy, setFilterBy] = useState<
-    "all" | "introvert" | "extrovert" | "muthmainnah" | "lawwamah" | "ammarah"
-  >("all")
-  const [sortBy, setSortBy] = useState<"highest" | "lowest" | "alphabetical">(
-    "highest"
-  )
-  const [showResetModal, setShowResetModal] = useState(false)
-
-  // Refs for auto-scroll logic
-  const ringkasanRef = useRef<HTMLDivElement>(null)
-  const pemetaanRef = useRef<HTMLDivElement>(null)
-  const chartsRef = useRef<HTMLDivElement>(null)
-  const gayaRef = useRef<HTMLDivElement>(null)
-  const rincianRef = useRef<HTMLDivElement>(null)
+  // Tier 2 Contact Lock State
+  const [contactModalOpen, setContactModalOpen] = useState(false)
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [contactSaving, setContactSaving] = useState(false)
 
   useEffect(() => {
-    const handleInitialLoad = async () => {
+    let cancelled = false
+    async function fetchReport() {
       try {
-        const urlParams = new URLSearchParams(window.location.search)
-        const shareData = urlParams.get("share")
-
-        if (shareData) {
-          setIsCalculating(true)
-          try {
-            const decompressed =
-              LZString.decompressFromEncodedURIComponent(shareData)
-            if (decompressed) {
-              const payload = JSON.parse(decompressed)
-              setUmum(payload.u)
-
-              const apiUrl =
-                import.meta.env.VITE_API_URL || "http://localhost:4040"
-              const type = payload.t || "tb40"
-              const response = await fetch(
-                `${apiUrl}/api/v0.1/${type}/calculation`,
-                {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    parts: { umum: payload.u, [type]: payload.a },
-                  }),
-                }
-              )
-
-              if (!response.ok)
-                throw new Error("Failed to calculate shared result")
-
-              const resultData = await response.json()
-              const parsedResult = resultData
-
-              const tb40Data =
-                parsedResult.parts?.tb40 ||
-                parsedResult.parts?.tb40anak ||
-                parsedResult
-              setTb40Result(tb40Data.tb40Result || tb40Data.result)
-              setTb40ResultRanked(tb40Data.tb40ResultRanked || tb40Data.ranked)
-              setTb40Presentation(
-                tb40Data.tb40Presentation || tb40Data.presentation
-              )
-              setIsV2(false)
-
-              localStorage.setItem("tb40_umum", JSON.stringify(payload.u))
-              if (typeof window !== "undefined") {
-                try {
-                  posthog.capture("result_viewed", {
-                    shared: true,
-                    test_mode: "adaptive",
-                  })
-                } catch (err) {
-                  console.warn("PostHog tracking failed", err)
-                }
-              }
-              localStorage.setItem("tb40_result", JSON.stringify(resultData))
-              setIsCalculating(false)
-
-              // Remove ?share from URL without refreshing
-              window.history.replaceState(
-                {},
-                document.title,
-                window.location.pathname
-              )
-              return
-            }
-          } catch (err) {
-            console.error("Failed to parse shared data", err)
-            setIsCalculating(false)
-          }
+        const loaded = await loadReport(searchParams)
+        if (cancelled) return
+        setReport(loaded)
+        if (searchParams.t3 && searchParams.tier === '2' && loaded.data?.halfway_report?.completion_percentage > 50) {
+          setConflictModalOpen(true)
         }
-
-        const savedUmum = localStorage.getItem("tb40_umum")
-        const savedResult = localStorage.getItem("tb40_result")
-
-        if (!savedUmum || !savedResult) {
-          navigate({ to: "/" as any })
-          return
-        }
-
-        const parsedUmum = JSON.parse(savedUmum)
-        const parsedResult = JSON.parse(savedResult)
-
-        setUmum(parsedUmum)
-
-        if (
-          parsedResult.version === "v0.2" &&
-          parsedResult.status === "complete" &&
-          parsedResult.result &&
-          !parsedResult.parts
-        ) {
-          setIsV2(true)
-          setV2Result(parsedResult.result)
-        } else {
-          setIsV2(false)
-          const tb40Data = parsedResult.parts?.tb40 || parsedResult
-          setTb40Result(tb40Data.tb40Result || tb40Data.result)
-          setTb40ResultRanked(tb40Data.tb40ResultRanked || tb40Data.ranked)
-          setTb40Presentation(
-            tb40Data.tb40Presentation || tb40Data.presentation
-          )
-        }
-
-        if (typeof window !== "undefined") {
-          try {
-            posthog.capture("result_viewed", {
-              shared: false,
-              test_mode:
-                parsedResult.version === "v0.2" ? "adaptive" : "precision",
-            })
-          } catch (err) {
-            console.warn("PostHog tracking failed", err)
-          }
-        }
-      } catch (e) {
-        console.error("Failed to parse stored results", e)
-        navigate({ to: "/" as any })
+      } catch (error) {
+        console.error('Gagal memuat laporan.', error)
+        if (!cancelled) setFailed(true)
       }
     }
+    void fetchReport()
+    return () => { cancelled = true }
+  }, [searchParams])
 
-    handleInitialLoad()
-  }, [navigate])
+  const child = (reportData?.type || searchParams.type) === 'tb40anak'
+  const name = reportData ? reportData.subject_name?.trim() : searchParams.name?.trim()
+  const displaySubjectName = name || (child ? 'Kamu' : 'Anda')
+  const details = participantDetails(reportData)
+  const domain = dominantDomain(rankedCategories?.[0])
+  const DomainIcon = domain && { Karsa: Flame, Cipta: Brain, Rasa: Heart }[domain]
+  const summary = reportData?.result?.ringkasan_kepribadian || preliminary?.ringkasan_kepribadian
 
-  // Monitor scroll for floating nav highlights
-  useEffect(() => {
-    const handleScroll = () => {
-      const sections = [
-        { id: "ringkasan", ref: ringkasanRef },
-        { id: "pemetaan", ref: pemetaanRef },
-        { id: "charts", ref: chartsRef },
-        { id: "gaya", ref: gayaRef },
-        { id: "rincian", ref: rincianRef },
-      ]
+  const pillars: Array<{ id: string; name: string; score: number }> | undefined = reportData?.result?.pillars_40
+  const precisionComplete = pillars?.length === 40
+  const tier3Complete = reportData?.halfway_report?.completed_tiers?.includes('tier_3') || reportData?.status === 'complete'
+  const currentTier = precisionComplete ? '4' : tier3Complete ? '3'
+    : String(searchParams.tier || reportData?.current_tier || '3').replace(/^tier_/, '')
+  const [startingPrecision, setStartingPrecision] = useState(false)
 
-      for (const section of sections) {
-        if (section.ref.current) {
-          const rect = section.ref.current.getBoundingClientRect()
-          if (rect.top >= 0 && rect.top <= 300) {
-            setActiveSection(section.id)
-            break
-          }
-        }
+  async function startPrecision() {
+    if (!ownedId || startingPrecision) return
+    setStartingPrecision(true)
+    try {
+      // The server merges with stored answers, including any partial Tier 4.
+      const next = await evaluateStep(ownedId, { request_precision: true, answers: {} })
+      if (!next.saved || next.next_tier !== 'tier_4' || !next.questions?.length) {
+        toast.error(`Presisi Tier 4 belum bisa dibuka. ${submissionError(next)}`)
+        return
       }
+      try {
+        rememberSubmission(ownedId)
+      } catch (error) {
+        console.warn('Gagal menandai sesi Presisi sebagai aktif.', error)
+        toast.error('Penyimpanan peramban tidak tersedia. Gunakan tautan laporan untuk melanjutkan.')
+      }
+      await navigate({ to: '/test/step-3', search: { id: ownedId } })
+    } finally {
+      setStartingPrecision(false)
     }
+  }
 
-    window.addEventListener("scroll", handleScroll)
-    return () => window.removeEventListener("scroll", handleScroll)
+  // Generate Explicit Shorthand Share URL for current tier
+  const currentShareUrl = useMemo(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tb40.insanmustaqbal.or.id'
+    const url = new URL(`${origin}/result`)
+    
+    if (report?.id) url.searchParams.set('id', report.id)
+    if (org.slug) url.searchParams.set('org', org.slug)
+    url.searchParams.set('tier', String(currentTier).replace('tier_', ''))
+    url.searchParams.set('type', reportData?.type || searchParams.type || 'tb40')
+    if (searchParams.t1) url.searchParams.set('t1', searchParams.t1)
+    if (searchParams.t2) url.searchParams.set('t2', searchParams.t2)
+    if (searchParams.t3) url.searchParams.set('t3', searchParams.t3)
+    if (searchParams.t4) url.searchParams.set('t4', searchParams.t4)
+
+    return url.toString()
+  }, [report?.id, org.slug, reportData, searchParams, currentTier])
+
+  // Copy share URL to clipboard
+  const handleCopyShareLink = () => {
+    navigator.clipboard.writeText(currentShareUrl)
+    setCopied(true)
+    toast.success('Link hasil laporan berhasil disalin!')
+    setTimeout(() => setCopied(false), 3000)
+  }
+
+  // Handle Contact Lock Save (Tier 2 Contact Form)
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!ownedId) return
+    setContactSaving(true)
+    try {
+      const res = await updateContact(ownedId, { email: contactEmail, phone: contactPhone })
+      if (res && res.saved) {
+        toast.success('Kontak berhasil disimpan & data aman!')
+        setContactModalOpen(false)
+      }
+    } catch (err) {
+      console.error(err)
+      toast.error('Gagal menyimpan kontak.')
+    } finally {
+      setContactSaving(false)
+    }
+  }
+
+  // Career & Education Compilation Recommendations based on traits
+  const careerRecommendations = useMemo(() => {
+    return [
+      { role: 'Manajer Operasional & Eksekutor Proyek', desc: 'Cocok dengan karakter Karsa tinggi yang menyukai tindakan eksekusi nyata.' },
+      { role: 'Analis Sistem & Konsultan Strategi', desc: 'Cocok dengan kecenderungan Cipta dan analisis logika yang kuat.' },
+      { role: 'Pengembang Sumber Daya Manusia (HRD / Counselor)', desc: 'Cocok dengan kepekaan Rasa dan kemampuan empati pelayanan.' },
+    ]
   }, [])
 
-  if (isCalculating) {
+  const educationRecommendations = useMemo(() => {
+    return [
+      { major: 'Teknik Industri / Manajemen Operasional', desc: 'Mengoptimalkan bakat pengorganisasian dan penyelesaian tugas.' },
+      { major: 'Ilmu Komputer / Data Science', desc: 'Mengasah kemampuan berpikir kritis dan formulasi gagasan.' },
+      { major: 'Psikologi / Hubungan Masyarakat', desc: 'Mengembangkan kecerdasan interpersonal dan empati sosial.' },
+    ]
+  }, [])
+
+  if (!report && !failed) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background">
-        <Sparkles className="h-8 w-8 animate-spin text-primary" />
-        <p className="animate-pulse font-medium text-muted-foreground">
-          Menghitung Hasil Penilaian Anda...
-        </p>
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4">
+        <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
+        <p className="text-muted-foreground text-sm font-medium">Memuat Laporan Hasil Bakat...</p>
       </div>
     )
   }
 
-  if (!umum || (!tb40Result && !v2Result)) return null
-
-  const handleShare = () => {
-    console.log("handleShare called!")
-    if (typeof window !== "undefined") {
-      try {
-        posthog.capture("share_button_clicked")
-      } catch (err) {
-        console.warn("PostHog tracking failed", err)
-      }
-    }
-    try {
-      const savedUmum = localStorage.getItem("tb40_umum")
-      const savedAnswers =
-        localStorage.getItem("tb40_answers") ||
-        localStorage.getItem("tb40_answers_v2_tier3")
-
-      if (!savedUmum || !savedAnswers) return
-
-      let parsedAnswers = JSON.parse(savedAnswers)
-      if (!Array.isArray(parsedAnswers)) {
-        // Ensure it's an array for the API
-        parsedAnswers = Array.from({ length: 40 }).map(
-          (_, i) =>
-            parsedAnswers[i] ||
-            parsedAnswers[`q${i}`] ||
-            parsedAnswers[(i + 1).toString()] ||
-            60
-        )
-      }
-
-      const parsedUmum = JSON.parse(savedUmum)
-
-      const compactPayload = {
-        u: parsedUmum,
-        a: parsedAnswers,
-        t: "tb40",
-      }
-
-      const compressed = LZString.compressToEncodedURIComponent(
-        JSON.stringify(compactPayload)
-      )
-      const url = `${window.location.origin}/result?share=${compressed}`
-
-      setShareUrl(url)
-      setShowShareModal(true)
-    } catch (e) {
-      console.error("Share error", e)
-    }
-  }
-
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(shareUrl)
-    setIsCopied(true)
-    setTimeout(() => setIsCopied(false), 2000)
-    try {
-      posthog.capture("share_link_copied")
-    } catch (err) {
-      console.warn("PostHog tracking failed", err)
-    }
-  }
-
-  // Confirmation for Reset
-  const confirmResetAndRestart = () => {
-    localStorage.removeItem("tb40_umum")
-    localStorage.removeItem("tb40_answers")
-    localStorage.removeItem("tb40_answers_v2")
-    localStorage.removeItem("tb40_result")
-    navigate({ to: "/" as any })
-  }
-
-  if (isV2 && v2Result) {
-    const savedAnswersV2 = localStorage.getItem("tb40_answers_v2")
-    const answersV2 = savedAnswersV2 ? JSON.parse(savedAnswersV2) : null
-
-    const handleUpgradeToPrecision = () => {
-      try {
-        posthog.capture("upgrade_to_precision_clicked")
-      } catch (err) {
-        console.warn("PostHog tracking failed", err)
-      }
-      const updatedUmum = {
-        ...umum,
-        testMode: "precision",
-        requestPrecision: true,
-      }
-      localStorage.setItem("tb40_umum", JSON.stringify(updatedUmum))
-      navigate({ to: "/test" as any })
-    }
-
+  if (!reportData && ![searchParams.t1, searchParams.t2, searchParams.t3, searchParams.t4].some(Boolean)) {
     return (
-      <>
-        <div className="relative flex min-h-screen flex-col bg-background text-foreground print:bg-white print:text-black">
-          <div className="pointer-events-none absolute top-0 left-0 -z-10 h-[600px] w-full bg-gradient-to-b from-primary/5 to-transparent" />
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 text-center">
+        <div className="p-4 rounded-full bg-card border border-border text-muted-foreground mb-4">
+          <Search className="w-10 h-10 text-primary" />
+        </div>
+        <SessionSwitcher />
+        <h2 className="text-2xl font-bold text-foreground mb-2 mt-3">Laporan Belum Ditemukan</h2>
+        <p className="text-muted-foreground text-sm max-w-md mb-8">
+          Laporan belum tersedia. Periksa tautan yang kamu terima atau mulai tes baru.
+        </p>
 
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-8 md:px-8">
-            {/* Header Controls */}
-            <div className="flex items-center justify-between border-b border-border pb-4 print:hidden">
-              <button
-                onClick={() => navigate({ to: "/test" as any })}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Undo2 className="h-3.5 w-3.5" /> Kembali Ke Penilaian
-              </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-md">
+          <Button
+            onClick={() => navigate({ to: '/' })}
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold py-5"
+          >
+            Mulai Tes Dewasa
+          </Button>
+          <Button
+            onClick={() => navigate({ to: '/' })}
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold py-5"
+          >
+            Mulai Tes Anak
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
-              <button
-                onClick={() => setShowResetModal(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-destructive"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Hapus & Ulangi Tes
-              </button>
+  return (
+    <div className="print-report min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary selection:text-primary-foreground">
+      
+      {/* Floating Active Session Resume Banner */}
+      {activeSessionId && (
+        <div className="print:hidden bg-card border-b border-border px-4 py-2.5 backdrop-blur-md flex items-center justify-between text-xs">
+          <span className="text-primary font-medium">
+            Ada sesi aktif lain di peramban ini.
+          </span>
+          <Button
+            size="sm"
+            onClick={() => navigate({ to: '/test', search: { id: activeSessionId } })}
+            className="bg-primary text-primary-foreground font-bold hover:bg-primary text-xs h-7"
+          >
+            Buka sesi aktif <ArrowRight className="w-3.5 h-3.5 ml-1" />
+          </Button>
+        </div>
+      )}
+
+      {/* Header Bar */}
+      <header className="print:hidden border-b border-border bg-card px-4 py-3 flex flex-wrap gap-2 items-center justify-between sm:sticky top-0 z-20">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" aria-label="Kembali ke beranda" onClick={() => navigate({ to: '/' })} className="text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <div>
+            <h1 className="font-bold text-sm sm:text-base text-foreground wrap-anywhere">
+              Laporan Hasil Bakat TB40 — {displaySubjectName}
+            </h1>
+            {org.name && <p className="text-sm font-semibold">{org.name}</p>}
+            <p className="text-xs text-muted-foreground">
+              {legacyBadge ? (
+                <span className="text-warning font-medium">ℹ️ {legacyBadge}</span>
+              ) : (
+                <>Tier {currentTier} • Versi {child ? 'Anak' : 'Dewasa'}</>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Share Button for Current Tier */}
+        <div className="flex flex-wrap items-center gap-2">
+          <SessionSwitcher currentId={ownedId} disabled={startingPrecision} />
+          <Button
+            onClick={() => setShareModalOpen(true)}
+            className="bg-primary hover:bg-primary text-primary-foreground font-bold text-xs"
+          >
+            <Share2 className="w-3.5 h-3.5 mr-1.5" />
+            <span>Bagikan<span className="max-sm:sr-only"> Hasil Tier {currentTier}</span></span>
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Cetak laporan"
+            onClick={() => window.print()}
+            className="border-border text-muted-foreground hover:text-foreground"
+          >
+            <Printer className="w-4 h-4" />
+          </Button>
+          <ModeToggle />
+        </div>
+      </header>
+
+      {snapshot && (
+        <header className="hidden print:flex justify-between gap-4 border-b-2 pb-3 mb-4 text-sm font-semibold">
+          <span>Laporan Hasil Bakat TB40</span>
+          <span>Dicetak {snapshot.date}</span>
+        </header>
+      )}
+      <main className="flex-1 container mx-auto px-4 py-8 max-w-4xl space-y-8">
+        <ParticipantCard name={displaySubjectName} child={child} tier={currentTier} org={org.name} {...details} />
+
+        {/* Calling Card Title Banner */}
+        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-sm text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div className="space-y-2">
+            <span className="text-xs font-extrabold tracking-wider uppercase text-primary">
+              Judul Panggilan Karakter
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
+              {reportData?.result?.julukan || reportData?.result?.panggilan || reportData?.halfway_report?.preliminary_results?.julukan || reportData?.halfway_report?.preliminary_results?.panggilan || 'Sang Pelaksana Tangguh & Tekun'}
+            </h2>
+            <p className="text-foreground text-sm max-w-xl leading-relaxed font-medium">
+              {summary
+                ? `${displaySubjectName} ${summary.replace(/^Memiliki /, 'memiliki ')}`
+                : `Gambaran karakter utama ${displaySubjectName} dalam mengeksekusi tugas, berinteraksi, dan mengoptimalkan potensi bakat.`}
+            </p>
+          </div>
+          {DomainIcon && (
+            <div className="shrink-0 rounded-2xl border border-border bg-muted p-4 text-center">
+              <DomainIcon aria-hidden className="mx-auto size-10 text-primary" />
+              <p className="mt-2 text-xs font-bold text-foreground">Dominan: {domain}</p>
             </div>
+          )}
+        </div>
 
-            {/* Profile Intro */}
-            <div className="mt-2 flex flex-col gap-4">
-              <div className="inline-flex items-center gap-1.5 self-start rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                <Sparkles className="h-3.5 w-3.5 animate-pulse" /> Hasil
-                Penilaian Cepat (v0.2)
+        {/* Extreme Ego / Energy Warning Banner */}
+        {egoWarning && (
+          <div className="bg-warning/5 border border-warning rounded-2xl p-6 flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-warning/10 text-warning shrink-0 mt-0.5">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="font-bold text-warning text-base">
+                ⚠️ {egoWarning.title}
+              </h4>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {egoWarning.definisi}
+              </p>
+              <p className="text-xs font-semibold text-warning pt-1">
+                💡 Solusi Perbaikan: {egoWarning.solusi_perbaiki}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Gaya Belajar & Bahasa Hati Overview */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
+          <div className="bg-card border border-border rounded-2xl p-6 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
+                <BookOpen className="w-5 h-5" />
               </div>
-              <h1 className="font-heading text-4xl font-bold tracking-tight text-foreground md:text-5xl">
-                Tafsir Bakat{" "}
-                <span className="text-primary italic">
-                  {umum.nama.panggilan}
-                </span>
-              </h1>
-              <p className="font-mono text-sm text-muted-foreground">
-                Subjek:{" "}
-                <span className="font-semibold text-foreground">
-                  {umum.nama.lengkap}
-                </span>{" "}
-                &bull; Usia:{" "}
-                <span className="font-semibold text-foreground">
-                  {umum.usia} Tahun
-                </span>{" "}
-                &bull; Tanggal:{" "}
-                <span className="font-semibold text-foreground">
-                  {umum.tanggal}
-                </span>
+              <div>
+                <h3 className="text-sm font-semibold text-muted-foreground">Gaya Belajar Utama</h3>
+                <h4 className="text-lg font-bold text-foreground">
+                  {reportData?.result?.highest_gaya_belajar_arab || reportData?.result?.highest_gaya_belajar || reportData?.halfway_report?.preliminary_results?.highest_gaya_belajar || 'Kinestetik & Eksperimen Langsung'}
+                </h4>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {reportData?.result?.highest_gaya_belajar_tempat || `${displaySubjectName} paling efektif menyerap informasi melalui praktik langsung, uji coba eksperimen, dan keterlibatan fisik.`}
+            </p>
+          </div>
+
+          <div className="bg-card border border-border rounded-2xl p-6 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-muted text-danger border border-border">
+                <Heart className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-muted-foreground">Bahasa Hati Utama</h3>
+                <h4 className="text-lg font-bold text-foreground">
+                  {typeof heartLanguage === 'object'
+                    ? (heartLanguage?.bahasa_hati || heartLanguage?.category_name || 'Pertolongan Nyata (Acts of Service)')
+                    : (heartLanguage || 'Pertolongan Nyata (Acts of Service)')}
+                </h4>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {displaySubjectName} merasa paling dihargai dan termotivasi ketika menerima aksi bantuan nyata dan dukungan praktis.
+            </p>
+          </div>
+        </div>
+
+        {/* 6 DOMAIN BAR GRAPH SECTION */}
+        {rankedCategories && (
+          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-bold text-foreground">Pemetaan 6 Kategori Bakat Utama</h3>
+              <span className="text-xs text-primary font-semibold font-mono">Tier 2 Verified</span>
+            </div>
+            
+            <DomainChart rankedCategories={rankedCategories} />
+          </div>
+        )}
+
+        {/* 18 Sub-Grup Bakat Data Table (TanStack Table) */}
+        {(() => {
+          const resData = reportData?.result || reportData?.halfway_report?.preliminary_results
+          const topBakat = resData?.bakat_kekuatan || resData?.top_subgroups_18
+          const weakBakat = resData?.bakat_kelemahan || resData?.weak_subgroups_18
+          if ((!topBakat || topBakat.length === 0) && (!weakBakat || weakBakat.length === 0)) return null
+
+          const toRows = (items?: any[]): BakatRow[] =>
+            (items || []).map((item: any, i: number) => ({
+              id: item.id || `bakat_${i}`,
+              rank: i + 1,
+              name: item.name || item.nama || '—',
+              score: item.score ?? 0,
+              groupName: item.group_name || item.groupName || '—',
+              level: item.kekuatan || '',
+            }))
+
+          const strengthRows = toRows(topBakat)
+          const weaknessRows = toRows(weakBakat)
+
+          return (
+            <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+              <div>
+                <span className="text-xs font-bold text-primary uppercase tracking-wider">Pendalaman 18 Sub-Grup</span>
+                <h3 className="text-2xl font-bold text-foreground mt-1">Profil Kekuatan & Kelemahan Bakat</h3>
+                <p className="print:hidden text-sm text-muted-foreground mt-1">
+                  Tabel interaktif 18 indikator bakat — bisa diurutkan, difilter, dan dijelajahi per sub-grup.
+                </p>
+              </div>
+
+              {strengthRows.length > 0 && weaknessRows.length > 0 ? (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 print:block print:space-y-3">
+                  <div className="bg-background/60 rounded-2xl border border-border p-4">
+                    <BakatDataTable
+                      data={strengthRows}
+                      title="Kekuatan Bakat"
+                      subtitle={`${strengthRows.length} bakat dengan skor tertinggi`}
+                      variant="kekuatan"
+                      pageSize={5}
+                    />
+                  </div>
+                  <div className="bg-background/60 rounded-2xl border border-border p-4">
+                    <BakatDataTable
+                      data={weaknessRows}
+                      title="Area Pengembangan"
+                      subtitle={`${weaknessRows.length} bakat dengan skor terendah`}
+                      variant="kelemahan"
+                      pageSize={5}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-background/60 rounded-2xl border border-border p-4">
+                  <BakatDataTable
+                    data={strengthRows.length > 0 ? strengthRows : weaknessRows}
+                    title={strengthRows.length > 0 ? "Kekuatan Bakat" : "Area Pengembangan"}
+                    variant={strengthRows.length > 0 ? "kekuatan" : "kelemahan"}
+                    pageSize={10}
+                  />
+                </div>
+              )}
+            </div>
+          )
+        })()}
+
+        {/* TB40 Tree SVG Chart (v0.1 template with local color injection) */}
+        {(() => {
+          const resData = reportData?.result || reportData?.halfway_report?.preliminary_results
+          if (!resData) return null
+          return (
+            <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-4">
+              <div className="flex flex-wrap gap-3 items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-primary uppercase tracking-wider">Peta Bakat TB40</span>
+                  <h3 className="text-xl font-bold text-foreground mt-1">Diagram Struktur Bakat (40 Pilar)</h3>
+                </div>
+                <div className="print:hidden flex rounded-xl bg-muted p-1 border border-border">
+                  <button
+                    aria-pressed={svgMode === 'ranked'}
+                    onClick={() => setSvgMode('ranked')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      svgMode === 'ranked' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Rangking
+                  </button>
+                  <button
+                    aria-pressed={svgMode === 'actual'}
+                    onClick={() => setSvgMode('actual')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                      svgMode === 'actual' ? 'bg-primary text-primary-foreground shadow-md' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Alami
+                  </button>
+                </div>
+              </div>
+              <ScoreLegend ranked={svgMode === 'ranked'} structure />
+              <div className="print:p-0 print:border-0 print:overflow-visible w-full flex justify-center p-4 bg-background rounded-2xl border border-border overflow-x-auto">
+                <Tb40SvgChart
+                  result={resData}
+                  template={svgMode === 'actual' ? 'tb40.svg' : 'tb40byRank.svg'}
+                  className="w-full max-w-2xl print:max-w-none"
+                />
+              </div>
+            </div>
+          )
+        })()}
+
+        {precisionComplete && (
+          <section aria-labelledby="pillar-scores" className="bg-card text-card-foreground border border-border rounded-3xl p-6 sm:p-8 space-y-4 print:break-inside-avoid">
+            <h3 id="pillar-scores" className="text-xl font-bold">Skor Presisi 40 Pilar</h3>
+            <dl className="grid gap-x-6 sm:grid-cols-2 print:grid-cols-2">
+              {pillars.map((pillar) => (
+                <div key={pillar.id} className="flex items-center justify-between gap-2 border-b border-border py-2 text-sm print:py-1">
+                  <dt className="first-letter:uppercase">{pillar.name}</dt>
+                  <dd className="font-bold tabular-nums text-primary">{pillar.score}%</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+
+        {/* Peringatan Karakter Tercela (Potensi Lalai vs Berlebihan) */}
+        {neglectWarnings.length > 0 && (
+          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+            <div>
+              <span className="text-xs font-bold text-warning uppercase tracking-wider">Peta Kesadaran Diri & Solusi</span>
+              <h3 className="text-2xl font-bold text-foreground mt-1">Peringatan Karakter Tercela & Solusi Perbaiki</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Peta potensi perilaku tercela yang dapat muncul apabila bakat terkuat tidak dikendalikan dengan nilai moral dan agama.
               </p>
             </div>
 
-            {/* Primary Group Banner */}
-            <div className="relative flex flex-col gap-2 overflow-hidden rounded-2xl border border-l-4 border-border border-l-primary bg-card p-6 shadow-sm md:p-8">
-              <div className="absolute top-0 right-0 -z-10 h-32 w-32 rounded-full bg-primary/5 blur-3xl" />
-              <span className="font-mono text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                Klaster Kepribadian Utama
-              </span>
-              <h2 className="mt-1 font-heading text-2xl font-semibold text-primary md:text-3xl">
-                {v2Result.primary_group}
-              </h2>
-              <p className="mt-1 text-sm leading-relaxed text-foreground/90">
-                {v2Result.description}
-              </p>
-            </div>
-
-            {/* Traits Details */}
-            <div className="flex flex-col gap-4">
-              <h3 className="flex items-center gap-2 border-b border-border pb-3 font-heading text-xl font-semibold">
-                <BookOpen className="h-5 w-5 text-primary" /> Rincian Sifat yang
-                Dievaluasi
-              </h3>
-
-              <div className="flex flex-col gap-4">
-                {v2Result.traits.map((p: any) => {
-                  const localScore =
-                    answersV2?.tier_3?.[`q${p.questionIndex}`] ??
-                    answersV2?.tier_3?.[p.pillar?.no || p.questionIndex]
-                  const score = Number(p.score ?? localScore ?? 60)
-                  let ratingBg =
-                    "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/20 dark:text-amber-400"
-                  let ratingBorder = "border-amber-200 dark:border-amber-950/20"
-                  if (score >= 80) {
-                    ratingBg =
-                      "bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/20 dark:text-teal-400 font-semibold"
-                    ratingBorder =
-                      "border-teal-200 dark:border-teal-950/20 border-l-teal-600 border-l-4"
-                  } else if (score >= 60) {
-                    ratingBg =
-                      "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-400"
-                    ratingBorder =
-                      "border-emerald-200 dark:border-emerald-950/20 border-l-emerald-600 border-l-4"
-                  } else if (score <= 40) {
-                    ratingBg =
-                      "bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/20 dark:text-rose-400"
-                    ratingBorder =
-                      "border-rose-200 dark:border-rose-950/20 border-l-rose-600 border-l-4"
-                  }
-
-                  return (
-                    <div
-                      key={p.name}
-                      className={`flex flex-col gap-3 rounded-2xl border bg-card p-5 shadow-xs transition-all ${ratingBorder}`}
-                    >
-                      <div className="flex items-center justify-between border-b border-border/70 pb-2">
-                        <div className="flex items-baseline gap-2">
-                          <span className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                            Pilar {p.pillar?.no || p.questionIndex}
-                          </span>
-                          <h4 className="font-heading text-base font-semibold text-foreground">
-                            {p.data?.nama_lengkap || p.name}
-                          </h4>
-                        </div>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${ratingBg}`}
-                        >
-                          Skor: {score}
-                        </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
+              
+              {/* Potensi Lalai */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-warning flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-warning" /> Potensi Akibat Lalai (Laxity)
+                </h4>
+                <div className="space-y-3">
+                  {neglectWarnings.map((w: any, i: number) => (
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
+                      <div className="flex flex-wrap gap-1 justify-between items-center">
+                        <h5 className="font-bold text-sm text-warning">{w.nama || w.category_name}</h5>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
                       </div>
-
-                      {p.data?.arab && (
-                        <div className="-mt-1 text-right">
-                          <span className="font-arabic font-heading text-xl font-bold text-primary/80">
-                            {p.data.arab}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-                          Definisi Pilar
-                        </span>
-                        <p className="text-xs leading-relaxed text-foreground/90">
-                          {p.data?.definisi || "Belum ada definisi terperinci."}
-                        </p>
-                      </div>
-
-                      {(p.data?.lalai_nama_lengkap ||
-                        p.data?.lebih_nama_lengkap) && (
-                        <div className="mt-2 grid grid-cols-1 gap-4 rounded-xl border border-border/60 bg-secondary/40 p-4 text-xs sm:grid-cols-2">
-                          {p.data?.lalai_nama_lengkap && (
-                            <div className="flex flex-col gap-0.5">
-                              <span className="flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-400">
-                                ⚠️ Potensi Lalai
-                              </span>
-                              <h5 className="font-medium text-foreground">
-                                {p.data.lalai_nama_lengkap}
-                              </h5>
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {p.data.lalai_definisi}
-                              </p>
-                            </div>
-                          )}
-                          {p.data?.lebih_nama_lengkap && (
-                            <div className="flex flex-col gap-0.5">
-                              <span className="flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400">
-                                ⚠️ Potensi Berlebihan
-                              </span>
-                              <h5 className="font-medium text-foreground">
-                                {p.data.lebih_nama_lengkap}
-                              </h5>
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {p.data.lebih_definisi}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
+                      <p className="text-xs font-semibold text-primary pt-1">✅ {w.solusi_perbaiki}</p>
                     </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Potensi Berlebihan */}
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-danger flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-danger" /> Potensi Akibat Berlebihan (Excess)
+                </h4>
+                <div className="space-y-3">
+                  {excessWarnings.map((w: any, i: number) => (
+                    <div key={i} className="p-4 rounded-xl bg-muted/40 border border-border space-y-1.5 print:space-y-1">
+                      <div className="flex flex-wrap gap-1 justify-between items-center">
+                        <h5 className="font-bold text-sm text-danger">{w.nama || w.category_name}</h5>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">{w.category_name}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{w.definisi}</p>
+                      <p className="text-xs font-semibold text-primary pt-1">✅ {w.solusi_perbaiki}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Dynamic Career & Educational Guidance Compilation */}
+        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 space-y-6">
+          <div>
+            <span className="text-xs font-bold text-primary uppercase tracking-wider">Rekomendasi Kompilasi Bakat</span>
+            <h3 className="text-2xl font-bold text-foreground mt-1">Panduan Karir & Pendidikan</h3>
+            <p className="print:hidden text-sm text-muted-foreground mt-1">
+              Rekomendasi bidang profesi dan jurusan studi yang paling sesuai dengan profil bakat {displaySubjectName}.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-3">
+            
+            {/* Dynamic Career Recommendations */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-primary flex items-center gap-2">
+                <Briefcase className="w-4 h-4" /> Rekomendasi Karir & Profesi
+              </h4>
+              <div className="flex flex-wrap gap-2 print:gap-1">
+                {(reportData?.result?.recommended_profesi || reportData?.halfway_report?.preliminary_results?.recommended_profesi || careerRecommendations.map(c => c.role)).map((role: string, i: number) => {
+                  const emojis = ['💼', '🏗️', '📊', '🎯', '🔬', '🎨', '⚖️', '🏥', '💡', '📈']
+                  return (
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-muted border border-border text-foreground font-semibold text-xs">
+                      <span className="print:hidden">{emojis[i % emojis.length]} </span>{role}
+                    </span>
                   )
                 })}
               </div>
             </div>
 
-            {/* Upgrade CTA Section */}
-            <div className="relative mt-4 flex flex-col items-center gap-4 overflow-hidden rounded-2xl border border-border bg-card p-6 text-center md:p-8">
-              <div className="absolute top-0 right-0 -z-10 h-32 w-32 rounded-full bg-primary/5 blur-3xl" />
-              <div className="rounded-full border border-primary/20 bg-primary/10 p-3 text-primary">
-                <Sparkles className="h-8 w-8 animate-pulse" />
+            {/* Dynamic Education Recommendations */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-primary flex items-center gap-2">
+                <GraduationCap className="w-4 h-4" /> Rekomendasi Jurusan & Studi
+              </h4>
+              <div className="flex flex-wrap gap-2 print:gap-1">
+                {(reportData?.result?.recommended_jurusan || reportData?.halfway_report?.preliminary_results?.recommended_jurusan || educationRecommendations.map(e => e.major)).map((major: string, i: number) => {
+                  const emojis = ['🎓', '📚', '🧪', '💻', '🌍', '🧠', '📐', '🌱', '🩺', '🎭']
+                  return (
+                    <span key={i} className="px-3 py-1.5 print:px-1 print:py-0.5 rounded-xl bg-muted border border-border text-foreground font-semibold text-xs">
+                      <span className="print:hidden">{emojis[i % emojis.length]} </span>{major}
+                    </span>
+                  )
+                })}
               </div>
-              <div className="flex flex-col gap-1">
-                <h3 className="font-heading text-lg font-semibold text-foreground">
-                  Buka 2 Peta Visual & Laporan Lengkap 40 Pilar
-                </h3>
-                <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">
-                  Penilaian cepat adaptif (v0.2) Anda hanya menguji 3 pilar
-                  spesifik. Dapatkan analisis visual premium yang memetakan
-                  kepribadian lengkap Anda ke dalam 40 Pilar Mulia dengan
-                  melengkapi 37 pertanyaan sisa.
-                </p>
-              </div>
-              <Button
-                onClick={handleUpgradeToPrecision}
-                className="mt-2 flex cursor-pointer items-center gap-2 bg-primary px-6 py-5 font-heading font-semibold shadow-md shadow-primary/25 hover:bg-primary/90"
-              >
-                Lengkapi Penilaian Presisi (Upgrade){" "}
-                <ArrowRight className="h-4 w-4" />
-              </Button>
             </div>
+
           </div>
         </div>
 
-        {/* Share Modal */}
-        <Dialog open={showShareModal} onOpenChange={setShowShareModal}>
-          <DialogContent className="max-w-sm">
-            <DialogHeader>
-              <div className="flex flex-col items-center gap-1.5 text-center">
-                <div className="mb-2 rounded-full bg-primary/10 p-3 text-primary">
-                  <Share2 className="h-6 w-6" />
-                </div>
-                <DialogTitle className="font-heading text-xl font-semibold">
-                  Bagikan Hasil Penilaian
-                </DialogTitle>
-                <DialogDescription className="text-xs leading-relaxed">
-                  Scan QR Code atau salin tautan di bawah untuk membagikan hasil
-                  penilaian Anda secara langsung.
-                </DialogDescription>
+        {/* Tier 2 Contact Lock Prompt Banner (If Tier 2) */}
+        {ownedId && currentTier === '2' && (
+          <div className="print:hidden bg-card border border-primary/40 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-primary/20 text-primary">
+                <Lock className="w-6 h-6" />
               </div>
-            </DialogHeader>
+              <div>
+                <h4 className="font-bold text-foreground">Kunci & Amankan Jawaban {displaySubjectName}</h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Masukkan email atau WhatsApp untuk mengamankan data tes agar bisa dilanjutkan kapan saja.
+                </p>
+              </div>
+            </div>
+            <Button
+              onClick={() => setContactModalOpen(true)}
+              className="bg-primary hover:bg-primary text-primary-foreground font-bold shrink-0 text-xs"
+            >
+              Amankan Jawaban Sesi Ini
+            </Button>
+          </div>
+        )}
 
-            <div className="mx-auto flex justify-center rounded-xl border border-border bg-white p-4">
-              <QRCodeSVG value={shareUrl} size={180} />
+        {/* TIER 4 PRECISION MODE CTA CARD */}
+        {ownedId && tier3Complete && !precisionComplete && (
+          <div className="print:hidden p-6 rounded-2xl bg-card text-card-foreground border border-primary flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-primary text-primary-foreground">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="font-bold text-foreground">Ingin Mengasah Presisi 40 Pilar Bakat?</h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Tingkatkan analisis ke Presisi Mode Tier 4 untuk menyesuaikan skor 40 pilar bakat secara spesifik.
+                </p>
+              </div>
+            </div>
+            <Button
+              disabled={startingPrecision}
+              onClick={startPrecision}
+              className="bg-primary text-primary-foreground hover:bg-primary hover:underline font-bold whitespace-normal h-auto text-sm py-3 px-4 w-full sm:w-auto sm:max-w-xs"
+            >
+              {startingPrecision ? 'Memuat pertanyaan…' : reportData?.status === 'incomplete'
+                ? 'Lanjutkan Presisi Mode Tier 4 (40 Pilar)' : 'Presisi Mode Tier 4 (40 Pilar) 🎯'}
+            </Button>
+          </div>
+        )}
+      </main>
+      <PrintFooter />
+
+      {/* SHARE RESULT & QR CODE MODAL */}
+      <Dialog open={shareModalOpen} onOpenChange={setShareModalOpen}>
+        <DialogContent className="bg-card border-border text-foreground max-w-md text-center">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold text-foreground">
+              Bagikan Hasil Laporan Tier {currentTier}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground text-xs mt-1">
+              {org.name && <span className="block font-semibold">{org.name}</span>}
+              Bagikan tautan laporan ini atau pindai kode QR di bawah.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-4 flex flex-col items-center gap-4">
+            {/* Dynamic QR Code */}
+            <div className="p-4 bg-white rounded-2xl shadow-xl">
+              <QRCodeSVG value={currentShareUrl} size={160} />
             </div>
 
-            <div className="flex flex-col gap-2">
-              <span className="ml-1 font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-                Tautan Publik
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
+            {/* Explicit Share URL Input */}
+            <div className="w-full space-y-2">
+              <Label className="text-xs text-muted-foreground">Explicit Share URL (Shortened)</Label>
+              <div className="flex gap-2">
+                <Input
                   readOnly
-                  value={shareUrl}
-                  className="flex-1 truncate rounded-md border border-border bg-secondary px-3 py-2.5 font-mono text-xs text-muted-foreground outline-none"
+                  value={currentShareUrl}
+                  className="bg-muted border-muted-foreground text-xs font-mono text-foreground"
                 />
-                <Button
-                  onClick={copyToClipboard}
-                  size="sm"
-                  className="flex shrink-0 cursor-pointer items-center gap-1.5"
-                >
-                  {isCopied ? (
-                    <Check className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                  {isCopied ? "Tersalin" : "Salin"}
+                <Button onClick={handleCopyShareLink} aria-label="Salin tautan" className="bg-primary hover:bg-primary text-primary-foreground font-bold shrink-0">
+                  {copied ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 </Button>
               </div>
             </div>
-          </DialogContent>
-        </Dialog>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-        {/* Reset / Restart Modal */}
-        <Dialog open={showResetModal} onOpenChange={setShowResetModal}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 animate-bounce rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-destructive">
-                  <AlertTriangle className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col gap-1.5 text-left">
-                  <DialogTitle className="font-heading text-lg font-semibold">
-                    Hapus Data & Mulai Ulang?
-                  </DialogTitle>
-                  <DialogDescription className="text-sm leading-relaxed">
-                    Tindakan ini akan menghapus semua hasil analisis cepat
-                    Anda secara permanen dari perangkat ini.
-                  </DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <DialogFooter className="mt-2 flex items-center justify-end gap-2.5 border-t border-border pt-4">
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => setShowResetModal(false)}
-                className="cursor-pointer border-none py-1.5 text-xs shadow-none hover:bg-muted"
-              >
-                Batal
-              </Button>
-              <Button
-                variant="destructive"
-                type="button"
-                onClick={confirmResetAndRestart}
-                className="text-destructive-foreground cursor-pointer bg-destructive px-4 py-1.5 text-xs font-semibold hover:bg-destructive/90"
-              >
-                Ya, Hapus & Ulangi
+      {/* TIER 2 CONTACT LOCK DIALOG */}
+      <Dialog open={contactModalOpen} onOpenChange={setContactModalOpen}>
+        <DialogContent className="bg-card border-border text-foreground max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold text-foreground">Amankan Jawaban Tes</DialogTitle>
+            <DialogDescription className="text-muted-foreground text-xs">
+              Masukkan email atau nomor ponsel untuk mengamankan data dan melanjutkan ke Tier 3 di perangkat mana pun.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleContactSubmit} className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Alamat Email</Label>
+              <Input
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="nama@email.com"
+                className="bg-muted border-muted-foreground text-foreground text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">Nomor WhatsApp / HP</Label>
+              <Input
+                type="tel"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="+6281234567890"
+                className="bg-muted border-muted-foreground text-foreground text-xs"
+              />
+            </div>
+            <DialogFooter className="pt-2">
+              <Button type="submit" disabled={contactSaving} className="w-full bg-primary font-bold text-primary-foreground">
+                {contactSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan & Amankan Data'}
               </Button>
             </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </>
-    )
-  }
-
-  const scoreToColor = (score: number): string => {
-    score = Math.max(0, Math.min(100, score))
-    let startColor: number[] = []
-    let endColor: number[] = []
-    let interpolationFactor = 0
-
-    if (score <= 50) {
-      startColor = [191, 64, 64] // Red (#bf4040)
-      endColor = [64, 191, 64] // Green (#40bf40)
-      interpolationFactor = score / 50
-    } else {
-      startColor = [64, 191, 64] // Green (#40bf40)
-      endColor = [64, 64, 191] // Blue (#4040bf)
-      interpolationFactor = (score - 50) / 50
-    }
-
-    const interpolatedColor = startColor.map((channel, i) =>
-      Math.round(channel + (endColor[i] - channel) * interpolationFactor)
-    )
-
-    return `#${interpolatedColor.map((c) => c.toString(16).padStart(2, "0")).join("")}`
-  }
-
-  const rankToColor = (rank: number, lowestRank: number): string => {
-    rank = Math.max(1, Math.min(rank, lowestRank))
-    const score = ((lowestRank - rank) / (lowestRank - 1)) * 100
-    return scoreToColor(score)
-  }
-
-  // Parse inline SVGs and clean up style tags for Tailwind isolation
-  const getCleanSVG = (svgContent: string, mapType: "score" | "rank") => {
-    if (!svgContent) return ""
-
-    try {
-      const parser = new DOMParser()
-      const doc = parser.parseFromString(svgContent, "image/svg+xml")
-
-      const elements = doc.querySelectorAll("rect, path")
-      elements.forEach((el) => {
-        const id = el.getAttribute("id")
-        if (id && id.includes(".")) {
-          const [group, no] = id.split(".")
-          const groupResult = tb40Result[group]
-          if (groupResult) {
-            const pillar = groupResult.find((p: any) => p.pillar.no === no)
-            if (pillar) {
-              let finalColor = ""
-              if (mapType === "score") {
-                finalColor = scoreToColor(Number(pillar.score))
-              } else {
-                finalColor = rankToColor(
-                  Number(pillar.rank),
-                  groupResult.length
-                )
-              }
-
-              if (group === "2") {
-                finalColor += "aa" // Mapped alpha transparency
-              }
-
-              el.setAttribute("fill", finalColor)
-            }
-          }
-        }
-      })
-
-      // Make all IDs in this SVG unique to prevent page-level ID collisions
-      const allWithId = doc.querySelectorAll("[id]")
-      allWithId.forEach((el) => {
-        const originalId = el.getAttribute("id")
-        if (originalId) {
-          el.setAttribute("id", `${originalId}-${mapType}`)
-        }
-      })
-
-      const serializer = new XMLSerializer()
-      const cleanSvgStr = serializer.serializeToString(doc)
-
-      return cleanSvgStr
-        .replace("<svg", '<svg class="tb40-interactive-svg w-full h-auto" ')
-        .replace(/font-family="[^"]*"/g, 'font-family="inherit"')
-    } catch (e) {
-      console.error("Failed to parse and patch SVG colors", e)
-      return svgContent
-        .replace("<svg", '<svg class="tb40-interactive-svg w-full h-auto" ')
-        .replace(/font-family="[^"]*"/g, 'font-family="inherit"')
-    }
-  }
-
-  // Quick link to smooth scroll
-  const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) => {
-    if (ref.current) {
-      ref.current.scrollIntoView({ behavior: "smooth", block: "start" })
-    }
-  }
-
-  // Handle printing/PDF rendering
-  const handlePrint = () => {
-    if (typeof window !== "undefined") {
-      try {
-        posthog.capture("pdf_printed")
-      } catch (err) {
-        console.warn("PostHog tracking failed", err)
-      }
-    }
-    window.print()
-  }
-
-  // Helper to trace the root category (Group 3) of a pilar
-  const getPillarRoot = (pillar: any): string => {
-    try {
-      const parent18No = pillar.parents?.[0]?.no
-      if (!parent18No) return ""
-
-      const el18 = tb40Result["18"]?.find(
-        (p: any) => p.pillar.no === parent18No
-      )
-      if (!el18) return ""
-
-      const parent6No = el18.parents?.[0]?.no
-      if (!parent6No) return ""
-
-      const el6 = tb40Result["6"]?.find((p: any) => p.pillar.no === parent6No)
-      if (!el6) return ""
-
-      return el6.parents?.find((parent: any) => parent.group === "3")?.no || ""
-    } catch (e) {
-      return ""
-    }
-  }
-
-  // Helper to trace if a pilar in group 40 belongs to Introvert or Extrovert
-  const isIntrovert = (pillar: any): boolean => {
-    try {
-      const parent18No = pillar.parents?.[0]?.no
-      if (!parent18No) return false
-
-      const el18 = tb40Result["18"]?.find(
-        (p: any) => p.pillar.no === parent18No
-      )
-      if (!el18) return false
-
-      const parent6No = el18.parents?.[0]?.no
-      if (!parent6No) return false
-
-      const el6 = tb40Result["6"]?.find((p: any) => p.pillar.no === parent6No)
-      if (!el6) return false
-
-      const parent2No = el6.parents?.find(
-        (parent: any) => parent.group === "2"
-      )?.no
-      return parent2No === "1" // 1 is Introvert, 2 is Extrovert
-    } catch (e) {
-      return false
-    }
-  }
-
-  // Filter and Sort 40 pillars for detailed list
-  const all40Pillars = tb40Result["40"] || []
-  const filteredPillars = all40Pillars
-    .filter((p: any) => {
-      // 1. Search term match
-      const matchesSearch =
-        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.data?.nama &&
-          p.data.nama.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (p.data?.definisi &&
-          p.data.definisi.toLowerCase().includes(searchTerm.toLowerCase()))
-
-      if (!matchesSearch) return false
-
-      // 2. Filter match
-      const rootNo = getPillarRoot(p)
-
-      if (filterBy === "introvert") return isIntrovert(p)
-      if (filterBy === "extrovert") return !isIntrovert(p)
-
-      // Lineage mapping: 1: Karsa (Ammarah), 2: Cipta/Akal (Lawwamah), 3: Rasa (Muthmainnah)
-      if (filterBy === "ammarah") return rootNo === "1"
-      if (filterBy === "lawwamah") return rootNo === "2"
-      if (filterBy === "muthmainnah") return rootNo === "3"
-
-      return true
-    })
-    .sort((a: any, b: any) => {
-      if (sortBy === "highest") {
-        return (
-          Number(b.score) - Number(a.score) || Number(a.rank) - Number(b.rank)
-        )
-      }
-      if (sortBy === "lowest") {
-        return (
-          Number(a.score) - Number(b.score) || Number(b.rank) - Number(a.rank)
-        )
-      }
-      if (sortBy === "alphabetical") {
-        const nameA = a.data?.nama_lengkap || a.name
-        const nameB = b.data?.nama_lengkap || b.name
-        return nameA.localeCompare(nameB)
-      }
-      return 0
-    })
-
-  const strengthsList = (tb40Result && tb40Result["6"]) || []
-  const getVal = (no: string) => {
-    const item = strengthsList.find((s: any) => s.pillar?.no === no)
-    if (!item) return 0
-    return chart2Mode === "score"
-      ? Number(item.score ?? 0)
-      : 7 - Number(item.rank ?? 0)
-  }
-
-  return (
-    <>
-      <div className="relative flex min-h-screen flex-col bg-background text-foreground print:bg-white print:text-black">
-        {/* Dynamic Background Styling */}
-        <div className="pointer-events-none absolute top-0 left-0 -z-10 h-[600px] w-full bg-gradient-to-b from-primary/5 to-transparent print:hidden" />
-
-        {/* FLOATING OUTLINE NAVIGATION DOCK */}
-        <div className="fixed top-1/2 left-6 z-40 hidden -translate-y-1/2 flex-col gap-4 rounded-2xl border border-border bg-card/65 p-4 shadow-lg shadow-stone-200/40 backdrop-blur-md select-none xl:flex print:hidden">
-          <h5 className="border-b border-border/80 pb-1 font-mono text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-            LAPORAN
-          </h5>
-
-          <button
-            onClick={() => scrollTo(ringkasanRef)}
-            className={`flex items-center gap-2 text-left text-xs font-medium transition-all ${
-              activeSection === "ringkasan"
-                ? "translate-x-1 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${activeSection === "ringkasan" ? "bg-primary" : "bg-transparent"}`}
-            />
-            Ringkasan Profil
-          </button>
-
-          <button
-            onClick={() => scrollTo(pemetaanRef)}
-            className={`flex items-center gap-2 text-left text-xs font-medium transition-all ${
-              activeSection === "pemetaan"
-                ? "translate-x-1 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${activeSection === "pemetaan" ? "bg-primary" : "bg-transparent"}`}
-            />
-            Pemetaan Bakat (SVG)
-          </button>
-
-          <button
-            onClick={() => scrollTo(chartsRef)}
-            className={`flex items-center gap-2 text-left text-xs font-medium transition-all ${
-              activeSection === "charts"
-                ? "translate-x-1 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${activeSection === "charts" ? "bg-primary" : "bg-transparent"}`}
-            />
-            Grafik Data
-          </button>
-
-          <button
-            onClick={() => scrollTo(gayaRef)}
-            className={`flex items-center gap-2 text-left text-xs font-medium transition-all ${
-              activeSection === "gaya"
-                ? "translate-x-1 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${activeSection === "gaya" ? "bg-primary" : "bg-transparent"}`}
-            />
-            Belajar & Komunikasi
-          </button>
-
-          <button
-            onClick={() => scrollTo(rincianRef)}
-            className={`flex items-center gap-2 text-left text-xs font-medium transition-all ${
-              activeSection === "rincian"
-                ? "translate-x-1 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${activeSection === "rincian" ? "bg-primary" : "bg-transparent"}`}
-            />
-            Rincian 40 Pilar Sifat
-          </button>
-
-          <hr className="my-1 border-border/80" />
-
-          <div className="flex flex-col gap-2">
-            <Button
-              onClick={handlePrint}
-              variant="outline"
-              size="sm"
-              className="flex cursor-pointer items-center gap-1.5 py-1.5 text-xs"
-            >
-              <Printer className="h-3.5 w-3.5" /> Cetak PDF
-            </Button>
-            <Button
-              onClick={handleShare}
-              variant="default"
-              size="sm"
-              className="flex cursor-pointer items-center gap-1.5 py-1.5 text-xs shadow-sm"
-            >
-              <Share2 className="h-3.5 w-3.5" /> Bagikan Hasil
-            </Button>
-          </div>
-        </div>
-
-        {/* CORE CONTENT LAYOUT */}
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-12 px-4 py-8 md:px-8 print:px-0 print:py-0">
-          {/* Lapor Header Controls */}
-          <div className="flex items-center justify-between border-b border-border pb-4 print:hidden">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => navigate({ to: "/test" as any })}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Undo2 className="h-3.5 w-3.5" /> Kembali Ke Penilaian
-              </button>
-              <span className="text-border">|</span>
-              <button
-                onClick={() => setShowResetModal(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-destructive"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Ulangi Tes Dari Awal
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400">
-                Perhitungan Selesai
-              </span>
-              <Button
-                onClick={handlePrint}
-                variant="outline"
-                size="sm"
-                className="flex cursor-pointer items-center gap-1.5 font-heading"
-              >
-                <Printer className="h-4 w-4" /> Cetak PDF
-              </Button>
-              <Button
-                onClick={handleShare}
-                size="sm"
-                className="flex cursor-pointer items-center gap-1.5 font-heading shadow-sm"
-              >
-                <Share2 className="h-4 w-4" /> Bagikan
-              </Button>
-            </div>
-          </div>
-
-          {/* HERO AREA & TYPOGRAPHY HEADER */}
-          <div className="mt-4 flex flex-col gap-4 text-center md:text-left">
-            <div className="inline-flex items-center gap-1.5 self-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary md:self-start">
-              <Sparkles className="h-3.5 w-3.5" /> Laporan Analisa Editorial
-            </div>
-
-            <h1 className="font-heading text-4xl leading-tight font-bold tracking-tight text-foreground md:text-5xl lg:text-6xl">
-              Tafsir Bakat{" "}
-              <span className="text-primary italic">{umum.nama.panggilan}</span>
-            </h1>
-
-            <p className="font-mono text-sm text-muted-foreground">
-              Subjek:{" "}
-              <span className="font-semibold text-foreground">
-                {umum.nama.lengkap}
-              </span>{" "}
-              &bull; Usia:{" "}
-              <span className="font-semibold text-foreground">
-                {umum.usia ?? (umum.lahir?.tanggal ? "Terhitung" : "-")} Tahun
-              </span>{" "}
-              &bull; Analisa:{" "}
-              <span className="font-semibold text-foreground">
-                {umum.tanggal}
-              </span>
-            </p>
-
-            {/* Main Character Title Quote Box (Julukan) */}
-            <div className="relative mt-4 overflow-hidden rounded-2xl border border-l-4 border-border border-l-primary bg-card p-6 shadow-sm md:p-8">
-              <div className="absolute top-0 right-0 -z-10 h-32 w-32 rounded-full bg-primary/5 blur-3xl" />
-              <span className="font-mono text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-                Gelar Kepribadian Anda
-              </span>
-              <h2 className="mt-2 font-heading text-2xl leading-relaxed font-semibold text-foreground md:text-3xl">
-                "{tb40Presentation.julukan.data}"
-              </h2>
-            </div>
-          </div>
-
-          {/* SECTION 1: DETAILED PERSONALITY REPORT */}
-          <div ref={ringkasanRef} className="flex scroll-mt-12 flex-col gap-6">
-            <h3 className="flex items-center gap-2 border-b border-border pb-3 font-heading text-2xl font-semibold">
-              <FileText className="h-5 w-5 text-primary" /> Ringkasan Karakter &
-              Jiwa
-            </h3>
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              <div className="flex flex-col gap-4 text-justify text-sm leading-relaxed text-foreground/90 md:col-span-2 md:text-base">
-                {tb40Presentation.kepribadian.data
-                  .split("\n\n")
-                  .map((para: string, idx: number) => (
-                    <p
-                      key={idx}
-                      className="leading-[1.7] first-letter:float-left first-letter:mr-2 first-letter:font-heading first-letter:text-3xl first-letter:font-bold first-letter:text-primary"
-                    >
-                      {para}
-                    </p>
-                  ))}
-              </div>
-
-              {/* Overview Highlights Cards */}
-              <div className="flex flex-col gap-4">
-                <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                  <h4 className="flex items-center gap-1.5 border-b border-border pb-2 font-heading text-sm font-medium text-primary">
-                    <Brain className="h-4 w-4" /> Kategori Mental (2 Pilar)
-                  </h4>
-                  <div className="mt-3 flex flex-col gap-3">
-                    {tb40ResultRanked["2"]?.slice(0, 2).map((p: any) => (
-                      <div
-                        key={p.name}
-                        className="flex items-center justify-between text-xs"
-                      >
-                        <span className="font-medium text-foreground">
-                          {p.name}
-                        </span>
-                        <span className="rounded border border-border bg-secondary px-2 py-0.5 font-mono font-semibold">
-                          {p.score}% ({p.rank === 1 ? "Dominan" : "Kondisional"}
-                          )
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                  <h4 className="flex items-center gap-1.5 border-b border-border pb-2 font-heading text-sm font-medium text-primary">
-                    <TrendingUp className="h-4 w-4" /> 3 Kekuatan Utama (6
-                    Pilar)
-                  </h4>
-                  <div className="mt-3 flex flex-col gap-3">
-                    {tb40ResultRanked["6"]?.slice(0, 3).map((p: any) => (
-                      <div
-                        key={p.name}
-                        className="flex items-center justify-between text-xs"
-                      >
-                        <span className="font-medium text-foreground">
-                          {p.data?.label || p.name}
-                        </span>
-                        <span className="rounded border border-emerald-100 bg-emerald-50 px-2 py-0.5 font-mono font-bold text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
-                          {p.score}%
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 2: INTERACTIVE SVG MAPS */}
-          <div
-            ref={pemetaanRef}
-            className="flex scroll-mt-12 flex-col gap-6 print:break-before-page"
-          >
-            <div className="flex flex-col justify-between gap-4 border-b border-border pb-3 md:flex-row md:items-center">
-              <h3 className="flex items-center gap-2 font-heading text-2xl font-semibold">
-                <TrendingUp className="h-5 w-5 text-primary" /> Visualisasi
-                Pemetaan Tafsir Bakat
-              </h3>
-
-              {/* Elegant Tab Selector */}
-              <div className="flex self-start rounded-full border border-border bg-secondary/80 p-1 shadow-inner md:self-auto print:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMapTab("score")}
-                  className={`cursor-pointer rounded-full px-4 py-1.5 font-heading text-xs font-medium transition-all ${
-                    mapTab === "score"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Skor Saja
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMapTab("rank")}
-                  className={`cursor-pointer rounded-full px-4 py-1.5 font-heading text-xs font-medium transition-all ${
-                    mapTab === "rank"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Rangka Saja
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMapTab("both")}
-                  className={`cursor-pointer rounded-full px-4 py-1.5 font-heading text-xs font-medium transition-all ${
-                    mapTab === "both"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Kedua Peta
-                </button>
-              </div>
-            </div>
-
-            <p className="-mt-2 text-sm leading-relaxed text-muted-foreground">
-              Grafik di bawah ini memetakan kepribadian Anda dalam
-              klaster-klaster khusus. Arahkan kursor / sentuh bagian-bagian
-              grafik untuk melihat representasi visual bakat secara mendalam.
-            </p>
-
-            {/* Conditional Layouts based on mapTab */}
-            <div className="mt-2">
-              {/* SCORE ONLY VIEW */}
-              {mapTab === "score" && (
-                <div className="relative mx-auto flex max-w-2xl flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-md transition-all duration-300">
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <h4 className="font-heading text-base font-semibold">
-                      Pemetaan Warna Berdasar Skor
-                    </h4>
-                    <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground uppercase">
-                      SKOR
-                    </span>
-                  </div>
-                  <div
-                    className="tb40-svg-container overflow-hidden rounded-lg bg-[#faf9f6] p-2 dark:bg-[#FAF8F5]"
-                    dangerouslySetInnerHTML={{
-                      __html: getCleanSVG(
-                        tb40Presentation.pemetaan_tafsir_bakat.file,
-                        "score"
-                      ),
-                    }}
-                  />
-                  <p className="mt-1 text-center text-[11px] leading-normal text-muted-foreground">
-                    *Warna mewakili tingkat penguasaan: Hijau (Unggul), Kuning
-                    (Seimbang), Merah (Kelemahan).
-                  </p>
-                </div>
-              )}
-
-              {/* RANK ONLY VIEW */}
-              {mapTab === "rank" && (
-                <div className="relative mx-auto flex max-w-2xl flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-md transition-all duration-300">
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <h4 className="font-heading text-base font-semibold">
-                      Pemetaan Berdasar Rangka (Rank)
-                    </h4>
-                    <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground uppercase">
-                      RANK
-                    </span>
-                  </div>
-                  <div
-                    className="tb40-svg-container overflow-hidden rounded-lg bg-[#faf9f6] p-2 dark:bg-[#FAF8F5]"
-                    dangerouslySetInnerHTML={{
-                      __html: getCleanSVG(
-                        tb40Presentation.pemetaan_tafsir_bakat_byRank.file,
-                        "rank"
-                      ),
-                    }}
-                  />
-                  <p className="mt-1 text-center text-[11px] leading-normal text-muted-foreground">
-                    *Warna mewakili posisi relatif bakat tersebut dibandingkan
-                    dengan kekuatan bakat Anda yang lain.
-                  </p>
-                </div>
-              )}
-
-              {/* BOTH SIDE-BY-SIDE VIEW (Exactly as before) */}
-              {mapTab === "both" && (
-                <div className="grid grid-cols-1 gap-8 transition-all duration-300 md:grid-cols-2">
-                  {/* Dynamic Map 1: Score Map */}
-                  <div className="relative flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-md">
-                    <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h4 className="font-heading text-sm font-semibold">
-                        Pemetaan Warna Berdasar Skor
-                      </h4>
-                      <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground uppercase">
-                        SKOR
-                      </span>
-                    </div>
-                    <div
-                      className="tb40-svg-container overflow-hidden rounded-lg bg-[#faf9f6] dark:bg-[#FAF8F5]"
-                      dangerouslySetInnerHTML={{
-                        __html: getCleanSVG(
-                          tb40Presentation.pemetaan_tafsir_bakat.file,
-                          "score"
-                        ),
-                      }}
-                    />
-                    <p className="mt-1 text-[10px] leading-normal text-muted-foreground">
-                      *Warna mewakili tingkat penguasaan: Hijau (Unggul), Kuning
-                      (Seimbang), Merah (Kelemahan).
-                    </p>
-                  </div>
-
-                  {/* Dynamic Map 2: Rank Map */}
-                  <div className="relative flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-md">
-                    <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h4 className="font-heading text-sm font-semibold">
-                        Pemetaan Berdasar Rangka (Rank)
-                      </h4>
-                      <span className="rounded bg-secondary px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground uppercase">
-                        RANK
-                      </span>
-                    </div>
-                    <div
-                      className="tb40-svg-container overflow-hidden rounded-lg bg-[#faf9f6] dark:bg-[#FAF8F5]"
-                      dangerouslySetInnerHTML={{
-                        __html: getCleanSVG(
-                          tb40Presentation.pemetaan_tafsir_bakat_byRank.file,
-                          "rank"
-                        ),
-                      }}
-                    />
-                    <p className="mt-1 text-[10px] leading-normal text-muted-foreground">
-                      *Warna mewakili posisi relatif bakat tersebut dibandingkan
-                      dengan kekuatan bakat Anda yang lain.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* SECTION 2.5: INTERACTIVE ECHARTS */}
-          <div
-            ref={chartsRef}
-            id="charts"
-            className="flex scroll-mt-12 flex-col gap-6 print:break-before-page"
-          >
-            <div className="flex flex-col justify-between gap-4 border-b border-border pb-3 md:flex-row md:items-center">
-              <h3 className="flex items-center gap-2 font-heading text-2xl font-semibold">
-                <BarChart2 className="h-5 w-5 text-primary" /> Grafik Data
-                Interaktif
-              </h3>
-            </div>
-
-            <div className="flex flex-col gap-8">
-              {/* Chart 2: 6 Strengths */}
-              <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-md">
-                <div className="flex items-center justify-between border-b border-border pb-3">
-                  <h4 className="font-heading text-base font-semibold">
-                    6 Kekuatan Utama
-                  </h4>
-                  <div className="flex rounded-md border border-border bg-secondary/80 p-0.5 shadow-inner">
-                    <button
-                      onClick={() => setChart2Mode("score")}
-                      className={`rounded px-2 py-1 font-mono text-[10px] font-bold uppercase transition-all ${chart2Mode === "score" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      Skor
-                    </button>
-                    <button
-                      onClick={() => setChart2Mode("rank")}
-                      className={`rounded px-2 py-1 font-mono text-[10px] font-bold uppercase transition-all ${chart2Mode === "rank" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      Rank
-                    </button>
-                  </div>
-                </div>
-                <div className="w-full">
-                  <EBarChart
-                    height={400}
-                    option={{
-                      title: [
-                        {
-                          text: "Introvert",
-                          left: "20%",
-                          textStyle: {
-                            fontSize: 13,
-                            fontWeight: "bold",
-                            fontFamily: "Inter, sans-serif",
-                            color: "#4b5563",
-                          },
-                        },
-                        {
-                          text: "Extrovert",
-                          right: "20%",
-                          textStyle: {
-                            fontSize: 13,
-                            fontWeight: "bold",
-                            fontFamily: "Inter, sans-serif",
-                            color: "#4b5563",
-                          },
-                        },
-                      ],
-                      tooltip: {
-                        trigger: "axis",
-                        axisPointer: { type: "shadow" },
-                        formatter: (params: any) => {
-                          let res = ""
-                          params.forEach((p: any) => {
-                            let no = ""
-                            if (p.seriesName === "Introvert") {
-                              if (p.name === "Rasa") no = "3"
-                              else if (p.name === "Cipta") no = "2"
-                              else if (p.name === "Karsa") no = "1"
-                            } else {
-                              if (p.name === "Rasa") no = "6"
-                              else if (p.name === "Cipta") no = "5"
-                              else if (p.name === "Karsa") no = "4"
-                            }
-                            const item = strengthsList.find(
-                              (s: any) => s.pillar?.no === no
-                            )
-                            if (item) {
-                              res += `<b>${p.seriesName} - ${item.name}</b>: ${Number(item.score).toFixed(1)} (Rank ${item.rank})<br/>`
-                            }
-                          })
-                          return res
-                        },
-                      },
-                      grid: [
-                        {
-                          left: "5%",
-                          width: "42%",
-                          bottom: "5%",
-                          top: "18%",
-                          containLabel: true,
-                        },
-                        {
-                          right: "5%",
-                          width: "42%",
-                          bottom: "5%",
-                          top: "18%",
-                          containLabel: true,
-                        },
-                      ],
-                      xAxis: [
-                        {
-                          gridIndex: 0,
-                          type: "value",
-                          inverse: true,
-                          show: false,
-                          max: chart2Mode === "score" ? 100 : 6,
-                          min: 0,
-                        },
-                        {
-                          gridIndex: 1,
-                          type: "value",
-                          inverse: false,
-                          show: false,
-                          max: chart2Mode === "score" ? 100 : 6,
-                          min: 0,
-                        },
-                      ],
-                      yAxis: [
-                        {
-                          gridIndex: 0,
-                          type: "category",
-                          position: "right",
-                          axisLine: { show: false },
-                          axisTick: { show: false },
-                          axisLabel: {
-                            show: true,
-                            fontSize: 12,
-                            fontWeight: "bold",
-                            fontFamily: "Inter, sans-serif",
-                            color: "#6b7280",
-                          },
-                          data: ["Rasa", "Cipta", "Karsa"],
-                        },
-                        {
-                          gridIndex: 1,
-                          type: "category",
-                          position: "left",
-                          axisLine: { show: false },
-                          axisTick: { show: false },
-                          axisLabel: { show: false },
-                          data: ["Rasa", "Cipta", "Karsa"],
-                        },
-                      ],
-                      series: [
-                        {
-                          name: "Introvert",
-                          type: "bar",
-                          xAxisIndex: 0,
-                          yAxisIndex: 0,
-                          barWidth: 22,
-                          markLine: {
-                            silent: true,
-                            symbol: "none",
-                            label: {
-                              formatter: "{b}",
-                              position: "end",
-                              fontSize: 9,
-                              fontFamily: "Inter, sans-serif",
-                            },
-                            lineStyle: { type: "dashed", width: 1 },
-                            data:
-                              chart2Mode === "score"
-                                ? [
-                                    {
-                                      xAxis: 80,
-                                      name: "Kuat",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      xAxis: 60,
-                                      name: "Cukup",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ]
-                                : [
-                                    {
-                                      xAxis: 5,
-                                      name: "Top 2",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      xAxis: 3,
-                                      name: "Top 4",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ],
-                          },
-                          data: [
-                            {
-                              value: getVal("3"),
-                              itemStyle: {
-                                color:
-                                  getVal("3") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#34d399" },
-                                          { offset: 1, color: "#059669" },
-                                        ],
-                                      }
-                                    : getVal("3") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#fbbf24" },
-                                            { offset: 1, color: "#d97706" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#f87171" },
-                                            { offset: 1, color: "#dc2626" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "left",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "3"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                            {
-                              value: getVal("2"),
-                              itemStyle: {
-                                color:
-                                  getVal("2") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#34d399" },
-                                          { offset: 1, color: "#059669" },
-                                        ],
-                                      }
-                                    : getVal("2") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#fbbf24" },
-                                            { offset: 1, color: "#d97706" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#f87171" },
-                                            { offset: 1, color: "#dc2626" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "left",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "2"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                            {
-                              value: getVal("1"),
-                              itemStyle: {
-                                color:
-                                  getVal("1") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#34d399" },
-                                          { offset: 1, color: "#059669" },
-                                        ],
-                                      }
-                                    : getVal("1") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#fbbf24" },
-                                            { offset: 1, color: "#d97706" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#f87171" },
-                                            { offset: 1, color: "#dc2626" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "left",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "1"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                          ],
-                        },
-                        {
-                          name: "Extrovert",
-                          type: "bar",
-                          xAxisIndex: 1,
-                          yAxisIndex: 1,
-                          barWidth: 22,
-                          markLine: {
-                            silent: true,
-                            symbol: "none",
-                            label: {
-                              formatter: "{b}",
-                              position: "end",
-                              fontSize: 9,
-                              fontFamily: "Inter, sans-serif",
-                            },
-                            lineStyle: { type: "dashed", width: 1 },
-                            data:
-                              chart2Mode === "score"
-                                ? [
-                                    {
-                                      xAxis: 80,
-                                      name: "Kuat",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      xAxis: 60,
-                                      name: "Cukup",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ]
-                                : [
-                                    {
-                                      xAxis: 5,
-                                      name: "Top 2",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      xAxis: 3,
-                                      name: "Top 4",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ],
-                          },
-                          data: [
-                            {
-                              value: getVal("6"),
-                              itemStyle: {
-                                color:
-                                  getVal("6") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#059669" },
-                                          { offset: 1, color: "#34d399" },
-                                        ],
-                                      }
-                                    : getVal("6") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#d97706" },
-                                            { offset: 1, color: "#fbbf24" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#dc2626" },
-                                            { offset: 1, color: "#f87171" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "right",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "6"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                            {
-                              value: getVal("5"),
-                              itemStyle: {
-                                color:
-                                  getVal("5") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#059669" },
-                                          { offset: 1, color: "#34d399" },
-                                        ],
-                                      }
-                                    : getVal("5") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#d97706" },
-                                            { offset: 1, color: "#fbbf24" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#dc2626" },
-                                            { offset: 1, color: "#f87171" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "right",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "5"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                            {
-                              value: getVal("4"),
-                              itemStyle: {
-                                color:
-                                  getVal("4") >= 80
-                                    ? {
-                                        type: "linear",
-                                        x: 0,
-                                        y: 0,
-                                        x2: 1,
-                                        y2: 0,
-                                        colorStops: [
-                                          { offset: 0, color: "#059669" },
-                                          { offset: 1, color: "#34d399" },
-                                        ],
-                                      }
-                                    : getVal("4") >= 60
-                                      ? {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#d97706" },
-                                            { offset: 1, color: "#fbbf24" },
-                                          ],
-                                        }
-                                      : {
-                                          type: "linear",
-                                          x: 0,
-                                          y: 0,
-                                          x2: 1,
-                                          y2: 0,
-                                          colorStops: [
-                                            { offset: 0, color: "#dc2626" },
-                                            { offset: 1, color: "#f87171" },
-                                          ],
-                                        },
-                              },
-                              label: {
-                                show: true,
-                                position: "right",
-                                formatter: () => {
-                                  const item = strengthsList.find(
-                                    (s: any) => s.pillar?.no === "4"
-                                  )
-                                  return item
-                                    ? `${item.name}\n${chart2Mode === "score" ? Number(item.score).toFixed(0) : "Rank " + item.rank}`
-                                    : ""
-                                },
-                                fontFamily: "Inter, sans-serif",
-                                fontSize: 10,
-                                color: "#374151",
-                              },
-                            },
-                          ],
-                        },
-                      ],
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Chart 1: 40 Pillars */}
-              <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-md">
-                <div className="flex items-center justify-between border-b border-border pb-3">
-                  <h4 className="font-heading text-base font-semibold">
-                    40 Pilar Sifat
-                  </h4>
-                  <div className="flex rounded-md border border-border bg-secondary/80 p-0.5 shadow-inner">
-                    <button
-                      onClick={() => setChart1Mode("score")}
-                      className={`rounded px-2 py-1 font-mono text-[10px] font-bold uppercase transition-all ${chart1Mode === "score" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      Skor
-                    </button>
-                    <button
-                      onClick={() => setChart1Mode("rank")}
-                      className={`rounded px-2 py-1 font-mono text-[10px] font-bold uppercase transition-all ${chart1Mode === "rank" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      Rank
-                    </button>
-                  </div>
-                </div>
-                <div className="w-full">
-                  <EBarChart
-                    height={500}
-                    option={{
-                      tooltip: {
-                        trigger: "axis",
-                        axisPointer: { type: "shadow" },
-                        formatter: (params: any) => {
-                          const dataIndex = params[0].dataIndex
-                          const sortedData =
-                            chart1Mode === "score"
-                              ? [...(tb40Result["40"] || [])].sort(
-                                  (a, b) => b.score - a.score
-                                )
-                              : [...(tb40Result["40"] || [])].sort(
-                                  (a, b) => a.rank - b.rank
-                                )
-                          const item = sortedData[dataIndex]
-                          return `<b>${item.name}</b><br/>Score: ${item.score}<br/>Rank: ${item.rank}`
-                        },
-                      },
-                      grid: {
-                        left: "1%",
-                        right: "1%",
-                        bottom: "15%",
-                        top: "8%",
-                        containLabel: true,
-                      },
-                      xAxis: {
-                        type: "category",
-                        data:
-                          chart1Mode === "score"
-                            ? [...(tb40Result["40"] || [])]
-                                .sort((a, b) => b.score - a.score)
-                                .map((d: any) => d.name)
-                            : [...(tb40Result["40"] || [])]
-                                .sort((a, b) => a.rank - b.rank)
-                                .map((d: any) => d.name),
-                        axisLabel: {
-                          interval: 0,
-                          rotate: 45,
-                          fontSize: 9,
-                          fontFamily: "Inter, sans-serif",
-                        },
-                      },
-                      yAxis: { type: "value", show: false },
-                      series: [
-                        {
-                          type: "bar",
-                          data:
-                            chart1Mode === "score"
-                              ? [...(tb40Result["40"] || [])]
-                                  .sort((a, b) => b.score - a.score)
-                                  .map((d: any) => ({
-                                    value: d.score,
-                                    itemStyle: {
-                                      color:
-                                        d.score >= 80
-                                          ? {
-                                              type: "linear",
-                                              x: 0,
-                                              y: 0,
-                                              x2: 0,
-                                              y2: 1,
-                                              colorStops: [
-                                                { offset: 0, color: "#34d399" },
-                                                { offset: 1, color: "#059669" },
-                                              ],
-                                            }
-                                          : d.score >= 60
-                                            ? {
-                                                type: "linear",
-                                                x: 0,
-                                                y: 0,
-                                                x2: 0,
-                                                y2: 1,
-                                                colorStops: [
-                                                  {
-                                                    offset: 0,
-                                                    color: "#fbbf24",
-                                                  },
-                                                  {
-                                                    offset: 1,
-                                                    color: "#d97706",
-                                                  },
-                                                ],
-                                              }
-                                            : {
-                                                type: "linear",
-                                                x: 0,
-                                                y: 0,
-                                                x2: 0,
-                                                y2: 1,
-                                                colorStops: [
-                                                  {
-                                                    offset: 0,
-                                                    color: "#f87171",
-                                                  },
-                                                  {
-                                                    offset: 1,
-                                                    color: "#dc2626",
-                                                  },
-                                                ],
-                                              },
-                                    },
-                                  }))
-                              : [...(tb40Result["40"] || [])]
-                                  .sort((a, b) => a.rank - b.rank)
-                                  .map((d: any) => ({
-                                    value: 41 - d.rank,
-                                    itemStyle: {
-                                      color:
-                                        d.rank <= 10
-                                          ? {
-                                              type: "linear",
-                                              x: 0,
-                                              y: 0,
-                                              x2: 0,
-                                              y2: 1,
-                                              colorStops: [
-                                                { offset: 0, color: "#34d399" },
-                                                { offset: 1, color: "#059669" },
-                                              ],
-                                            }
-                                          : d.rank <= 30
-                                            ? {
-                                                type: "linear",
-                                                x: 0,
-                                                y: 0,
-                                                x2: 0,
-                                                y2: 1,
-                                                colorStops: [
-                                                  {
-                                                    offset: 0,
-                                                    color: "#fbbf24",
-                                                  },
-                                                  {
-                                                    offset: 1,
-                                                    color: "#d97706",
-                                                  },
-                                                ],
-                                              }
-                                            : {
-                                                type: "linear",
-                                                x: 0,
-                                                y: 0,
-                                                x2: 0,
-                                                y2: 1,
-                                                colorStops: [
-                                                  {
-                                                    offset: 0,
-                                                    color: "#f87171",
-                                                  },
-                                                  {
-                                                    offset: 1,
-                                                    color: "#dc2626",
-                                                  },
-                                                ],
-                                              },
-                                    },
-                                  })),
-                          markLine: {
-                            silent: true,
-                            symbol: "none",
-                            label: {
-                              formatter: "{b}",
-                              position: "end",
-                              fontSize: 9,
-                              fontFamily: "Inter, sans-serif",
-                            },
-                            lineStyle: { type: "dashed", width: 1 },
-                            data:
-                              chart1Mode === "score"
-                                ? [
-                                    {
-                                      yAxis: 80,
-                                      name: "Kuat",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      yAxis: 60,
-                                      name: "Cukup",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ]
-                                : [
-                                    {
-                                      yAxis: 31,
-                                      name: "Top 10",
-                                      lineStyle: { color: "#10b981" },
-                                    },
-                                    {
-                                      yAxis: 11,
-                                      name: "Top 30",
-                                      lineStyle: { color: "#f59e0b" },
-                                    },
-                                  ],
-                          },
-                        },
-                      ],
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 3: LEARNING STYLE & HEART LANGUAGE */}
-          <div
-            ref={gayaRef}
-            className="flex scroll-mt-12 flex-col gap-6 print:break-before-page"
-          >
-            <h3 className="flex items-center gap-2 border-b border-border pb-3 font-heading text-2xl font-semibold">
-              <Brain className="h-5 w-5 text-primary" /> Gaya Belajar & Bahasa
-              Hati
-            </h3>
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              {/* Learning Style Card */}
-              <div className="relative flex flex-col gap-4 overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-md">
-                <div className="pointer-events-none absolute top-0 right-0 h-24 w-24 rounded-full bg-primary/5 blur-2xl" />
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl border border-primary/20 bg-primary/10 p-2.5">
-                    <BookOpen className="h-6 w-6 text-primary" />
-                  </div>
-                  <div>
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                      AKAL & METODOLOGI
-                    </span>
-                    <h4 className="font-heading text-lg font-semibold text-foreground">
-                      Gaya Belajar Ideal
-                    </h4>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-border bg-secondary/80 p-3 font-heading text-sm leading-relaxed font-medium text-foreground">
-                  "{tb40Presentation.ringkasan_gaya_belajar.data}"
-                </div>
-
-                {/* Detailed Cognitive description parsed from ranked first pillar */}
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Metode belajar dominan Anda sangat dipengaruhi oleh kekuatan
-                  struktur mental utama Anda ({tb40ResultRanked["3"]?.[0]?.name}
-                  ). Pendekatan ini meningkatkan kecepatan retensi informasi,
-                  pemahaman teoritis, dan kenyamanan visual/kinestetik di
-                  lingkungan belajar Anda.
-                </p>
-              </div>
-
-              {/* Heart Language Card */}
-              <div className="relative flex flex-col gap-4 overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-md">
-                <div className="pointer-events-none absolute top-0 right-0 h-24 w-24 rounded-full bg-destructive/5 blur-2xl" />
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl border border-destructive/20 bg-destructive/10 p-2.5">
-                    <Heart className="h-6 w-6 text-destructive" />
-                  </div>
-                  <div>
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                      EMOSIONAL & SOSIAL
-                    </span>
-                    <h4 className="font-heading text-lg font-semibold text-foreground">
-                      Bahasa Hati & Sentuhan Rasa
-                    </h4>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-border bg-secondary/80 p-3 font-heading text-sm leading-relaxed font-medium text-foreground">
-                  "{tb40Presentation.ringkasan_bahasa_hati.data}"
-                </div>
-
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Perasaan dan hubungan interaksi sosial Anda beresonansi paling
-                  kuat ketika tersentuh melalui cara ini. Memahami bahasa hati
-                  ini berguna untuk membangun kemitraan tim yang sehat,
-                  memelihara keluarga, dan menjalin silaturahmi yang harmonis.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 4: FULL DETAILED LIST OF 40 NOBLE CHARACTERISTICS */}
-          <div
-            ref={rincianRef}
-            className="flex scroll-mt-12 flex-col gap-6 print:break-before-page"
-          >
-            <div className="flex flex-col gap-4 border-b border-border pb-3 md:flex-row md:items-center md:justify-between">
-              <h3 className="flex items-center gap-2 font-heading text-2xl font-semibold">
-                <MessageSquare className="h-5 w-5 text-primary" /> Rincian Sifat
-                40 Pilar Mulia
-              </h3>
-
-              {/* Search Input Filter */}
-              <div className="relative w-full max-w-xs print:hidden">
-                <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
-                <input
-                  type="text"
-                  placeholder="Cari pilar sifat..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full rounded-full border border-input bg-card py-1.5 pr-4 pl-9 text-xs transition-all placeholder:text-muted-foreground/50 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <p className="-mt-2 text-sm leading-relaxed text-muted-foreground">
-              Di bawah ini adalah rincian lengkap 40 pilar kepribadian mulia
-              Anda. Setiap sifat dilengkapi dengan definisi, sifat tercela yang
-              mungkin timbul bila berlebihan (atau kurang), serta rekomendasi
-              perbaikan karakter. Gunakan filter di bawah ini untuk menjelajahi
-              profil Anda secara mendalam.
-            </p>
-
-            {/* Premium UI Filter and Sort Controls */}
-            <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card/45 p-4 shadow-xs print:hidden">
-              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                {/* Filter Chips */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="mr-1 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                    Klaster:
-                  </span>
-                  {[
-                    { value: "all", label: "Semua" },
-                    { value: "introvert", label: "Introvert" },
-                    { value: "extrovert", label: "Ekstrovert" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setFilterBy(opt.value as any)}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-all ${
-                        filterBy === opt.value
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "bg-secondary text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-
-                  <span className="mr-1 ml-2 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                    Nafs (Jiwa):
-                  </span>
-                  {[
-                    { value: "muthmainnah", label: "Muthmainnah (Rasa)" },
-                    { value: "lawwamah", label: "Lawwamah (Akal)" },
-                    { value: "ammarah", label: "Ammarah (Karsa)" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setFilterBy(opt.value as any)}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-all ${
-                        filterBy === opt.value
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "bg-secondary text-muted-foreground hover:bg-secondary/80 hover:text-foreground"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Sort Selector */}
-                <div className="flex shrink-0 items-center gap-2 self-start lg:self-auto">
-                  <span className="font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                    Urutan:
-                  </span>
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                    className="cursor-pointer rounded-lg border border-input bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                  >
-                    <option value="highest">Skor Tertinggi</option>
-                    <option value="lowest">Skor Terendah</option>
-                    <option value="alphabetical">Abjad (Nama A-Z)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              {filteredPillars.map((p: any, pIdx: number) => {
-                const score = p.score
-                const rootNo = getPillarRoot(p)
-
-                // Determine Nafs Classification based on Root Lineage
-                let nafsLabel = "Nafs Lawwamah"
-                if (rootNo === "1") nafsLabel = "Nafs Ammarah"
-                if (rootNo === "2") nafsLabel = "Nafs Lawwamah"
-                if (rootNo === "3") nafsLabel = "Nafs Muthmainnah"
-
-                // Rating styles based on Score (Visual cues)
-                let ratingBorderColor =
-                  "border-amber-200 dark:border-amber-950/20"
-                let ratingBgColor =
-                  "bg-amber-50/70 dark:bg-amber-950/10 text-amber-800 dark:text-amber-300"
-
-                if (score >= 80) {
-                  ratingBorderColor =
-                    "border-teal-200 dark:border-teal-950/20 border-l-teal-600 border-l-4"
-                  ratingBgColor =
-                    "bg-teal-50 dark:bg-teal-950/20 text-teal-800 dark:text-teal-400 font-semibold"
-                } else if (score >= 60) {
-                  ratingBorderColor =
-                    "border-emerald-200 dark:border-emerald-950/20 border-l-emerald-600 border-l-4"
-                  ratingBgColor =
-                    "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-400"
-                } else if (score <= 40) {
-                  ratingBorderColor =
-                    "border-rose-200 dark:border-rose-950/20 border-l-rose-600 border-l-4"
-                  ratingBgColor =
-                    "bg-rose-50 dark:bg-rose-950/20 text-rose-800 dark:text-rose-400"
-                }
-
-                return (
-                  <div
-                    key={p.name}
-                    className={`flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm transition-shadow hover:shadow-md ${ratingBorderColor} ${(pIdx + 1) % 2 === 0 ? "print:break-after-page" : ""}`}
-                  >
-                    <div className="flex flex-col justify-between gap-2 border-b border-border/70 pb-3 sm:flex-row sm:items-center">
-                      <div className="flex items-baseline gap-2">
-                        <span className="rounded border border-border bg-secondary px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                          Pilar {p.pillar.no}
-                        </span>
-                        <h4 className="font-heading text-lg font-semibold text-foreground">
-                          {p.data?.nama_lengkap || p.name}
-                        </h4>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-start sm:self-auto">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${ratingBgColor}`}
-                        >
-                          {nafsLabel}
-                        </span>
-                        <span className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                          Skor: {score} &bull; Rangka: {p.rank}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Pillar Arabic Calligraphy if exists */}
-                    {p.data?.arab && (
-                      <div className="-mt-2 text-right">
-                        <span className="font-arabic font-heading text-2xl font-bold tracking-wide text-primary/80">
-                          {p.data.arab}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Trait Definition */}
-                    <div className="flex flex-col gap-1">
-                      <span className="font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                        DEFINISI PILAR
-                      </span>
-                      <p className="font-sans text-sm leading-relaxed text-foreground/90">
-                        {p.data?.definisi || "Belum ada definisi terperinci."}
-                      </p>
-                    </div>
-
-                    {/* Lalai & Lebih Attributes */}
-                    <div className="mt-1 grid grid-cols-1 gap-4 rounded-xl border border-border/80 bg-secondary/50 p-4 sm:grid-cols-2">
-                      {p.data?.lalai_nama_lengkap && (
-                        <div className="flex flex-col gap-1 border-r border-border/40 pr-2 print:border-none">
-                          <span className="flex items-center gap-1 font-mono text-[10px] font-semibold text-rose-700 uppercase dark:text-rose-400">
-                            ⚠️ Potensi Lalai / Kurang
-                          </span>
-                          <h5 className="font-heading text-xs font-medium text-foreground">
-                            {p.data.lalai_nama_lengkap}
-                          </h5>
-                          <p className="mt-0.5 text-[11px] leading-normal text-muted-foreground">
-                            {p.data.lalai_definisi}
-                          </p>
-                        </div>
-                      )}
-                      {p.data?.lebih_nama_lengkap && (
-                        <div className="flex flex-col gap-1">
-                          <span className="flex items-center gap-1 font-mono text-[10px] font-semibold text-amber-700 uppercase dark:text-amber-400">
-                            ⚠️ Potensi Berlebihan
-                          </span>
-                          <h5 className="font-heading text-xs font-medium text-foreground">
-                            {p.data.lebih_nama_lengkap}
-                          </h5>
-                          <p className="mt-0.5 text-[11px] leading-normal text-muted-foreground">
-                            {p.data.lebih_definisi}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Recommendation Actions if available */}
-                    {p.data?.profesi && (
-                      <div className="mt-1 flex flex-col gap-1">
-                        <span className="font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                          💼 Rekomendasi Profesi & Peran
-                        </span>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {p.data.profesi}
-                        </p>
-                      </div>
-                    )}
-
-                    {p.data?.jurusan && (
-                      <div className="flex flex-col gap-1">
-                        <span className="font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                          🎓 Jurusan Pendidikan Terkait
-                        </span>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {p.data.jurusan}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-
-              {filteredPillars.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-border bg-card py-12 text-center">
-                  <HelpCircle className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />
-                  <p className="text-sm text-muted-foreground">
-                    Tidak menemukan pilar sifat yang cocok dengan pencarian
-                    Anda.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* FOOTER & ACCREDITATION STATEMENT */}
-          <div className="border-t border-border pt-8 pb-12 text-center print:mt-12 print:border-t-2 print:border-black">
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Metode Tafsir Bakat 40 (TB40) diselaraskan oleh Lembaga Insan
-              Taqwa. Laporan ini bersifat personal dan dimaksudkan sebagai
-              referensi bimbingan pengembangan karakter dan akhlak mulia.
-            </p>
-            <p className="mt-1 font-mono text-[10px] text-muted-foreground/60">
-              ID Laporan: {umum.nama.panggilan.toLowerCase()}-
-              {(umum.usia || "00").toString()}-
-              {Math.floor(Math.random() * 1000)}
-            </p>
-          </div>
-        </div>
-
-        {/* Dynamic Printing-specific CSS directly injected for gorgeous PDF styling */}
-        <style>{`
-        @media print {
-          body {
-            background-color: white !important;
-            color: black !important;
-            font-size: 12pt;
-          }
-          .print\\:hidden {
-            display: none !important;
-          }
-          .print\\:bg-white {
-            background-color: white !important;
-          }
-          .print\\:text-black {
-            color: black !important;
-          }
-          .bg-card, .bg-secondary, .bg-primary\\/10 {
-            background-color: #faf9f6 !important;
-            border-color: #e5e5e5 !important;
-          }
-          .border-l-primary {
-            border-left-color: #6E8268 !important;
-            border-left-width: 4px !important;
-          }
-          .tb40-interactive-svg {
-            max-width: 100% !important;
-            height: auto !important;
-          }
-          .print\\:break-before-page {
-            break-before: page !important;
-          }
-          .print\\:break-inside-avoid {
-            break-inside: avoid !important;
-          }
-        }
-      `}</style>
-      </div>
-
-      {/* Reset Modal */}
-      <Dialog open={showResetModal} onOpenChange={setShowResetModal}>
-        <DialogContent className="max-w-md print:hidden">
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* DATA CONFLICT RESOLUTION DIALOG (DB vs URL) */}
+      <Dialog open={conflictModalOpen} onOpenChange={setConflictModalOpen}>
+        <DialogContent className="bg-card border-border text-foreground max-w-lg">
           <DialogHeader>
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 animate-bounce rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-destructive">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="flex flex-col gap-1.5 text-left">
-                <DialogTitle className="font-heading text-lg font-semibold">
-                  Ulangi Tes & Hapus Data?
-                </DialogTitle>
-                <DialogDescription className="text-sm leading-relaxed">
-                  Apakah Anda yakin ingin mengulangi tes dari awal? Tindakan ini
-                  akan menghapus semua data pendaftaran, jawaban, dan hasil
-                  analisis Anda secara permanen dari perangkat ini.
-                </DialogDescription>
-              </div>
+            <div className="w-10 h-10 rounded-xl bg-warning/10 text-warning flex items-center justify-center mb-2">
+              <ShieldAlert className="w-5 h-5" />
             </div>
+            <DialogTitle className="text-xl font-bold text-foreground">
+              Perbedaan Data Versi Database vs URL
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground text-xs mt-1">
+              Ditemukan data tersimpan di server database PocketBase yang lebih lengkap dibanding parameter URL ini.
+            </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="mt-2 flex items-center justify-end gap-2.5 border-t border-border pt-4">
+
+          <div className="grid grid-cols-2 gap-3 py-3 text-xs">
+            <div className="p-3 rounded-xl bg-primary/10 border border-primary/30 space-y-1">
+              <span className="font-bold text-primary block">Versi Database Server ⭐</span>
+              <p className="text-muted-foreground">Kelengkapan: <strong>{dbSubmissionData?.halfway_report?.completion_percentage || 100}%</strong></p>
+              <p className="text-muted-foreground text-[10px]">Tersimpan: {dbSubmissionData?.timestamp ? new Date(dbSubmissionData.timestamp).toLocaleString() : 'Terbaru'}</p>
+            </div>
+            <div className="p-3 rounded-xl bg-muted border border-border space-y-1">
+              <span className="font-bold text-muted-foreground block">Versi Parameter URL</span>
+              <p className="text-muted-foreground">Kelengkapan: <strong>50% (Tier 2)</strong></p>
+              <p className="text-muted-foreground text-[10px]">Data dari parameter URL</p>
+            </div>
+          </div>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2">
             <Button
-              variant="ghost"
-              type="button"
-              onClick={() => setShowResetModal(false)}
-              className="cursor-pointer border-none py-1.5 text-xs shadow-none hover:bg-muted"
+              onClick={() => setConflictModalOpen(false)}
+              className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold text-xs"
             >
-              Batal
+              Gunakan Versi Database Server (Rekomendasi)
             </Button>
             <Button
-              variant="destructive"
-              type="button"
-              onClick={confirmResetAndRestart}
-              className="text-destructive-foreground cursor-pointer bg-destructive px-4 py-1.5 text-xs font-semibold hover:bg-destructive/90"
+              variant="outline"
+              onClick={() => setConflictModalOpen(false)}
+              className="w-full border-border text-muted-foreground text-xs"
             >
-              Ya, Ulangi & Hapus
+              Gunakan Versi URL
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Share Modal */}
-      <Dialog open={showShareModal} onOpenChange={setShowShareModal}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <div className="flex flex-col items-center gap-1.5 text-center">
-              <div className="mb-2 rounded-full bg-primary/10 p-3 text-primary">
-                <Share2 className="h-6 w-6" />
-              </div>
-              <DialogTitle className="font-heading text-xl font-semibold">
-                Bagikan Hasil Penilaian
-              </DialogTitle>
-              <DialogDescription className="text-xs leading-relaxed">
-                Scan QR Code atau salin tautan di bawah untuk membagikan hasil
-                penilaian Anda secara langsung.
-              </DialogDescription>
-            </div>
-          </DialogHeader>
-
-          <div className="mx-auto flex justify-center rounded-xl border border-border bg-white p-4">
-            <QRCodeSVG value={shareUrl} size={180} />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <span className="ml-1 font-mono text-[10px] font-semibold text-muted-foreground uppercase">
-              Tautan Publik
-            </span>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={shareUrl}
-                className="flex-1 truncate rounded-md border border-border bg-secondary px-3 py-2.5 font-mono text-xs text-muted-foreground outline-none"
-              />
-              <Button
-                onClick={copyToClipboard}
-                size="sm"
-                className="flex shrink-0 cursor-pointer items-center gap-1.5"
-              >
-                {isCopied ? (
-                  <Check className="h-4 w-4 text-emerald-400" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-                {isCopied ? "Tersalin" : "Salin"}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+    </div>
   )
 }
