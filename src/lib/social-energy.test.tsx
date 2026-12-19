@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { evaluateStep, getSubmission } from './api-client'
-import { butterflyScores, loadRanking, storeRanking } from './social-energy'
+import { butterflyScores, loadRanking, rankScores, storeRanking } from './social-energy'
 import type { Ranking } from './social-energy'
 
 vi.mock('@/routes/__root', async () => {
@@ -60,6 +60,13 @@ it('mengalikan bobot urutan dengan energi setiap sisi untuk keenam kategori', ()
     .toEqual([26.4, 6.6, 13.6, 3.4, 40, 10].map(n => expect.closeTo(n)))
 })
 
+it('memberi peringkat 2 pada skor tertinggi berikutnya dan menangani seri', () => {
+  expect(rankScores([40, 40, 26.4, 13.6, 10, 6.6])).toEqual([1, 1, 2, null, null, null])
+  expect(rankScores([40, 26.4, 26.4, 13.6, 10, 6.6])).toEqual([1, 2, 2, null, null, null])
+  const balanced = butterflyScores(order, 50).flatMap(row => [row.left.score, row.right.score])
+  expect(rankScores(balanced)).toEqual([2, 2, null, null, 1, 1])
+})
+
 it('memisahkan draf tiap sesi dan mengutamakan jawaban lama dari server', () => {
   storeRanking('mine', order)
   expect(loadRanking('other', undefined)).toBeNull()
@@ -86,7 +93,10 @@ it('meminta urutan sebelum energi, mengubah grafik, lalu menyimpan sekali dan me
   fireEvent.change(slider, { target: { value: '80' } })
   expect(screen.queryByText('‹')).toBeNull()
   expect(slider.getAttribute('aria-valuetext')).toBe('Introvert 20%, Ekstrovert 80%')
-  expect(screen.getByRole('img', { name: /Melayani 40%/ }).querySelectorAll('[fill="#FF0000"]')).toHaveLength(1)
+  const chart = screen.getByRole('img', { name: /Melayani 40%/ })
+  expect(chart.querySelectorAll('[fill="#FF0000"]')).toHaveLength(1)
+  expect(chart.querySelectorAll('[fill="#FFFF00"]')).toHaveLength(1)
+  expect(chart.getAttribute('aria-label')).toContain('Kategori peringkat kedua: Mempengaruhi')
   expect(screen.getByText('Kategori teratas · Melayani')).toBeTruthy()
   fireEvent.click(save())
   await screen.findByRole('dialog')
@@ -104,6 +114,10 @@ it('menerima pilihan seimbang eksplisit pada mode anak dan mempertahankan draf s
   expect(save().hasAttribute('disabled')).toBe(true)
   fireEvent.click(balance())
   expect(screen.getByText('Kategori teratas · Berperasaan & Melayani')).toBeTruthy()
+  const chart = screen.getByRole('img', { name: /Berperasaan 25%/ })
+  expect(chart.querySelectorAll('[fill="#FF0000"]')).toHaveLength(2)
+  expect(chart.querySelectorAll('[fill="#FFFF00"]')).toHaveLength(2)
+  expect(chart.getAttribute('aria-label')).toContain('Kategori peringkat kedua: Bekerja keras & Mempengaruhi')
   fireEvent.click(save())
   await screen.findByRole('alert')
   expect(evaluateStep).toHaveBeenCalledExactlyOnceWith('mine', {

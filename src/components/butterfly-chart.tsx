@@ -1,4 +1,4 @@
-import { butterflyScores } from '@/lib/social-energy'
+import { butterflyScores, rankScores } from '@/lib/social-energy'
 import type { Ranking } from '@/lib/social-energy'
 
 const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
@@ -8,8 +8,10 @@ const maxScore = 50 // The first ego receives half of the total energy.
 export function ButterflyChart({ order, introvert }: { order: Ranking; introvert: number | null }) {
   const rows = butterflyScores(order, introvert ?? 50)
   const items = rows.flatMap(row => [row.left, row.right])
-  const highest = Math.max(...items.map(item => item.score))
-  const leaders = items.filter(item => item.score === highest).map(item => item.name).join(' & ')
+  const ranks = rankScores(items.map(item => item.score))
+  const rankByScore = new Map(items.map((item, index) => [item.score, ranks[index]]))
+  const leaders = items.filter(item => rankByScore.get(item.score) === 1).map(item => item.name).join(' & ')
+  const runnersUp = items.filter(item => rankByScore.get(item.score) === 2).map(item => item.name).join(' & ')
   const summary = items.map(item => `${item.name} ${percent.format(item.score)}%`).join(', ')
   const preview = introvert === null
 
@@ -19,7 +21,7 @@ export function ButterflyChart({ order, introvert }: { order: Ranking; introvert
         {preview ? 'Pratinjau seimbang' : 'Kategori teratas'} · {leaders}
       </figcaption>
       <svg viewBox="0 0 312 150" className="mx-auto w-full max-w-lg" role="img"
-        aria-label={`${preview ? 'Pratinjau seimbang. ' : ''}Introvert di kiri, Ekstrovert di kanan. ${summary}`}>
+        aria-label={`${preview ? 'Pratinjau seimbang. ' : ''}Introvert di kiri, Ekstrovert di kanan. ${summary}. Kategori peringkat kedua: ${runnersUp}.`}>
         <g fill="currentColor" fontSize="12" fontWeight="700" textAnchor="middle">
           <text x="74" y="13">Introvert</text>
           <text x="238" y="13">Ekstrovert</text>
@@ -28,7 +30,8 @@ export function ButterflyChart({ order, introvert }: { order: Ranking; introvert
           <g key={key} transform={`translate(0 ${index * 42 + 36})`}>
             {[left, right].map(({ name, score }, side) => {
               const width = wingWidth * score / maxScore
-              const top = score === highest
+              const rank = rankByScore.get(score)
+              const top = rank === 1
               return (
                 <g key={name} transform={`translate(${side ? 164 : 0} 0)`}>
                   <text x={side ? wingWidth : 0} textAnchor={side ? 'end' : 'start'}
@@ -37,7 +40,7 @@ export function ButterflyChart({ order, introvert }: { order: Ranking; introvert
                     fill="var(--muted-foreground)" fontSize="10">{percent.format(score)}%</text>
                   <rect y="6" width={wingWidth} height="12" rx="4" fill="var(--muted)" />
                   <rect x={side ? 0 : wingWidth - width} y="6" width={width} height="12" rx="4"
-                    fill={top ? '#FF0000' : side ? 'var(--chart-2)' : 'var(--chart-1)'} />
+                    fill={top ? '#FF0000' : rank === 2 ? '#FFFF00' : side ? 'var(--chart-2)' : 'var(--chart-1)'} />
                 </g>
               )
             })}

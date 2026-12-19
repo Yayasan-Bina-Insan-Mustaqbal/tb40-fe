@@ -37,6 +37,16 @@ const categories = {
 }
 const rankWeights = [0.50, 0.33, 0.17]
 
+export type ScoreRank = 1 | 2 | null
+
+export function rankScores(scores: number[]): ScoreRank[] {
+  const distinct = [...new Set(scores)].sort((a, b) => b - a)
+  return scores.map(score => {
+    const index = distinct.indexOf(score)
+    return index < 2 ? (index + 1) as 1 | 2 : null
+  })
+}
+
 export function butterflyScores(order: Ranking, introvert: number) {
   return egos.map(key => {
     const weight = rankWeights[order.indexOf(key)]
