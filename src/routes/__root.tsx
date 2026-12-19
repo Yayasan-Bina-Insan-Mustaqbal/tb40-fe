@@ -1,7 +1,7 @@
-import { PostHogProvider } from "posthog-js/react"
 import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
+import { ThemeProvider } from "@/components/theme-provider"
 
 import appCss from "../styles.css?url"
 
@@ -37,28 +37,17 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        <PostHogProvider
-          apiKey={import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN!}
-          options={{
-            api_host: "/ingest",
-            ui_host:
-              import.meta.env.VITE_PUBLIC_POSTHOG_HOST ||
-              "https://eu.posthog.com",
-            person_profiles: "identified_only",
-            capture_exceptions: true,
-            debug: import.meta.env.DEV,
-          }}
-        >
+        <ThemeProvider defaultTheme="system" storageKey="theme">
           <TooltipProvider delayDuration={300}>
             {children}
           </TooltipProvider>
           <Toaster richColors position="top-right" />
-        </PostHogProvider>
+        </ThemeProvider>
         <Scripts />
       </body>
     </html>

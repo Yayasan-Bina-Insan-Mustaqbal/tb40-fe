@@ -5,3 +5,7 @@ allowBuilds:
   lightningcss: true
   unrs-resolver: true
   msw: false
+  bcrypt: true
+  better-sqlite3: true
+  core-js: true
+  '@parcel/watcher': true

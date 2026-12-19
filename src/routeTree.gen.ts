@@ -9,15 +9,17 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TestRouteImport } from './routes/test'
-import { Route as ResultRouteImport } from './routes/result'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ResultRouteImport } from './routes/result'
+import { Route as TestRouteRouteImport } from './routes/test/route'
+import { Route as AdminCohortRouteImport } from './routes/admin.cohort'
+import { Route as TestStep1RouteImport } from './routes/test/step-1'
+import { Route as TestStep2RouteImport } from './routes/test/step-2'
+import { Route as TestStep3RouteImport } from './routes/test/step-3'
 
-const TestRoute = TestRouteImport.update({
-  id: '/test',
-  path: '/test',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResultRoute = ResultRouteImport.update({
@@ -25,67 +27,104 @@ const ResultRoute = ResultRouteImport.update({
   path: '/result',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
+const TestRouteRoute = TestRouteRouteImport.update({
+  id: '/test',
+  path: '/test',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DashboardRoute = DashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
+const AdminCohortRoute = AdminCohortRouteImport.update({
+  id: '/admin/cohort',
+  path: '/admin/cohort',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
+const TestStep1Route = TestStep1RouteImport.update({
+  id: '/step-1',
+  path: '/step-1',
+  getParentRoute: () => TestRouteRoute,
+} as any)
+const TestStep2Route = TestStep2RouteImport.update({
+  id: '/step-2',
+  path: '/step-2',
+  getParentRoute: () => TestRouteRoute,
+} as any)
+const TestStep3Route = TestStep3RouteImport.update({
+  id: '/step-3',
+  path: '/step-3',
+  getParentRoute: () => TestRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/dashboard': typeof DashboardRoute
-  '/login': typeof LoginRoute
+  '/test': typeof TestRouteRouteWithChildren
   '/result': typeof ResultRoute
-  '/test': typeof TestRoute
+  '/admin/cohort': typeof AdminCohortRoute
+  '/test/step-1': typeof TestStep1Route
+  '/test/step-2': typeof TestStep2Route
+  '/test/step-3': typeof TestStep3Route
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/dashboard': typeof DashboardRoute
-  '/login': typeof LoginRoute
+  '/test': typeof TestRouteRouteWithChildren
   '/result': typeof ResultRoute
-  '/test': typeof TestRoute
+  '/admin/cohort': typeof AdminCohortRoute
+  '/test/step-1': typeof TestStep1Route
+  '/test/step-2': typeof TestStep2Route
+  '/test/step-3': typeof TestStep3Route
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/dashboard': typeof DashboardRoute
-  '/login': typeof LoginRoute
+  '/test': typeof TestRouteRouteWithChildren
   '/result': typeof ResultRoute
-  '/test': typeof TestRoute
+  '/admin/cohort': typeof AdminCohortRoute
+  '/test/step-1': typeof TestStep1Route
+  '/test/step-2': typeof TestStep2Route
+  '/test/step-3': typeof TestStep3Route
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/dashboard' | '/login' | '/result' | '/test'
+  fullPaths:
+    | '/'
+    | '/test'
+    | '/result'
+    | '/admin/cohort'
+    | '/test/step-1'
+    | '/test/step-2'
+    | '/test/step-3'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/dashboard' | '/login' | '/result' | '/test'
-  id: '__root__' | '/' | '/dashboard' | '/login' | '/result' | '/test'
+  to:
+    | '/'
+    | '/test'
+    | '/result'
+    | '/admin/cohort'
+    | '/test/step-1'
+    | '/test/step-2'
+    | '/test/step-3'
+  id:
+    | '__root__'
+    | '/'
+    | '/test'
+    | '/result'
+    | '/admin/cohort'
+    | '/test/step-1'
+    | '/test/step-2'
+    | '/test/step-3'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  DashboardRoute: typeof DashboardRoute
-  LoginRoute: typeof LoginRoute
+  TestRouteRoute: typeof TestRouteRouteWithChildren
   ResultRoute: typeof ResultRoute
-  TestRoute: typeof TestRoute
+  AdminCohortRoute: typeof AdminCohortRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/test': {
-      id: '/test'
-      path: '/test'
-      fullPath: '/test'
-      preLoaderRoute: typeof TestRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/result': {
@@ -95,36 +134,65 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResultRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
+    '/test': {
+      id: '/test'
+      path: '/test'
+      fullPath: '/test'
+      preLoaderRoute: typeof TestRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/dashboard': {
-      id: '/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof DashboardRouteImport
+    '/admin/cohort': {
+      id: '/admin/cohort'
+      path: '/admin/cohort'
+      fullPath: '/admin/cohort'
+      preLoaderRoute: typeof AdminCohortRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+    '/test/step-1': {
+      id: '/test/step-1'
+      path: '/step-1'
+      fullPath: '/test/step-1'
+      preLoaderRoute: typeof TestStep1RouteImport
+      parentRoute: typeof TestRouteRoute
+    }
+    '/test/step-2': {
+      id: '/test/step-2'
+      path: '/step-2'
+      fullPath: '/test/step-2'
+      preLoaderRoute: typeof TestStep2RouteImport
+      parentRoute: typeof TestRouteRoute
+    }
+    '/test/step-3': {
+      id: '/test/step-3'
+      path: '/step-3'
+      fullPath: '/test/step-3'
+      preLoaderRoute: typeof TestStep3RouteImport
+      parentRoute: typeof TestRouteRoute
     }
   }
 }
 
+interface TestRouteRouteChildren {
+  TestStep1Route: typeof TestStep1Route
+  TestStep2Route: typeof TestStep2Route
+  TestStep3Route: typeof TestStep3Route
+}
+
+const TestRouteRouteChildren: TestRouteRouteChildren = {
+  TestStep1Route: TestStep1Route,
+  TestStep2Route: TestStep2Route,
+  TestStep3Route: TestStep3Route,
+}
+
+const TestRouteRouteWithChildren = TestRouteRoute._addFileChildren(
+  TestRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  DashboardRoute: DashboardRoute,
-  LoginRoute: LoginRoute,
+  TestRouteRoute: TestRouteRouteWithChildren,
   ResultRoute: ResultRoute,
-  TestRoute: TestRoute,
+  AdminCohortRoute: AdminCohortRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
