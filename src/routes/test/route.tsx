@@ -26,6 +26,8 @@ import { browserSession, clearActiveSubmission, saveSessionOrg } from '@/lib/sub
 import { SessionSwitcher } from '@/components/session-switcher'
 import { ModeToggle } from '@/components/mode-toggle'
 import { resolveQuestionPart } from '@/lib/tier3-questions'
+import { loadRanking } from '@/lib/social-energy'
+import type { Ranking } from '@/lib/social-energy'
 import { WizardContext } from '@/lib/wizard-context'
 import type { WizardContextType, WizardSubmission } from '@/lib/wizard-context'
 
@@ -48,9 +50,10 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
   const navigate = useNavigate()
   // During a session switch the destination URL can update before the old
   // layout unmounts. Only the requested session may redirect to its step.
-  const isTestRoot = useRouterState({
-    select: state => state.location.pathname === '/test' && state.location.search.id === requestedId,
+  const path = useRouterState({
+    select: state => state.location.search.id === requestedId ? state.location.pathname : null,
   })
+  const [ranking, setRanking] = useState<Ranking | null>(null)
   const [foreignSession, setForeignSession] = useState(false)
 
   const [submissionId, setSubmissionId] = useState<string | null>(null)
@@ -108,6 +111,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
         controller.signal.throwIfAborted()
         setOrgSlug((current) => resolveOrg(data, current ?? undefined, org).slug)
         setSubmissionId(id)
+        setRanking(loadRanking(id, data.answers?.tier_2))
         setSubmission(data)
         setLastSavedTimestamp(data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : null)
         sequenceNumberRef.current = data.sequence_number || 0
@@ -168,6 +172,8 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
 
   const ctx: WizardContextType = {
     submissionId,
+    ranking,
+    setRanking,
     submission,
     setSubmission,
     schema,
@@ -233,10 +239,14 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
     return <Navigate to="/result" search={{ id: submissionId }} replace />
   }
 
-  if (isTestRoot && submissionId) {
-    const step = currentTier === 'tier_1' ? '/test/step-1'
-      : currentTier === 'tier_2' || currentTier === 'profile_required' ? '/test/step-2'
-      : '/test/step-3'
+  // The API tier describes missing answers, not the presentation order.
+  const early = currentTier === 'tier_1' || currentTier === 'tier_2'
+  const step = early && !ranking ? '/test/step-1'
+    : early || currentTier === 'profile_required' ? '/test/step-2'
+    : '/test/step-3'
+  const editingRanking = early && path === '/test/step-1'
+  const inWizard = path === '/test' || path?.startsWith('/test/')
+  if (inWizard && submissionId && path !== step && !editingRanking) {
     return <Navigate to={step} search={{ id: submissionId }} replace />
   }
 
@@ -276,8 +286,7 @@ function TestSession({ requestedId, initialOrg }: { requestedId?: string; initia
             <SessionSwitcher currentId={submissionId} disabled={submitting || profileSaving || autoSavePending} />
             <ModeToggle />
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20">
-              {currentTier === 'tier_1' && 'Tier 1 / 3'}
-              {currentTier === 'tier_2' && 'Tier 2 / 3'}
+              {early && (editingRanking ? 'Langkah 1 / 3' : 'Langkah 2 / 3')}
               {currentTier === 'profile_required' && 'Gate Profil'}
               {currentTier === 'tier_3' && !isComplete && 'Tier 3 (18 Sub-Grup)'}
               {currentTier === 'tier_4' && !isComplete && 'Tier 4 (Presisi)'}

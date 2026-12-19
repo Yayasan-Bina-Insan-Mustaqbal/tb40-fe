@@ -12,63 +12,25 @@ test.describe('TB40 Frontend E2E - v0.3 Multi-Step Adaptive Flow', () => {
       dialog.accept()
     })
 
-    // 1. Navigate to landing page and clear local storage BEFORE page load
-    await page.addInitScript(() => localStorage.clear())
+    // Playwright provides a fresh context. Preserve session ownership on redirects.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: /Tes TB40 Dewasa/ }).click()
 
-    // 2. Click "Tes TB40 Dewasa" button for Fast-Track Anonymous Start
-    const adultBtn = page.locator('button').filter({ hasText: 'Tes TB40 Dewasa' }).first()
-    await expect(adultBtn).toBeVisible({ timeout: 15000 })
-    await adultBtn.click()
-
-    // Handle session overwrite modal if active session exists (stale localStorage)
-    const newTestModalBtn = page.locator('button:has-text("Mulai Tes Baru")')
-    try {
-      await newTestModalBtn.waitFor({ state: 'visible', timeout: 3000 })
-      await newTestModalBtn.click()
-    } catch {
-      // Proceed directly if no modal
+    // Rank the three egos before selecting social energy.
+    await expect(page).toHaveURL(/\/test\/step-1\?id=/, { timeout: 30000 })
+    for (const name of [/Fisik/, /Akal/, /Hati/]) {
+      await page.getByRole('button', { name }).click()
     }
+    await page.getByRole('button', { name: 'Lanjut ke Energi Sosial' }).click()
+    const save = page.getByRole('button', { name: 'Simpan & Lanjutkan' })
+    await expect(save).toBeDisabled()
+    await page.getByRole('slider', { name: 'Energi sosial' }).press('ArrowLeft')
+    await expect(page.getByRole('img', { name: /Bekerja keras/ })).toBeVisible()
+    await save.click()
 
-    // 3. Verify transition to /test?id=sub_...
-    await page.waitForURL(/.*\/test\?id=sub_.*/, { timeout: 30000 })
-    await page.waitForTimeout(1000)
-
-    // 4. Tier 1 - Energi Sosial (Allocation)
-    const t1Btn = page.locator('button:has-text("Simpan & Lanjutkan")')
-    await expect(t1Btn).toBeVisible({ timeout: 10000 })
-    await t1Btn.click()
-    await page.waitForTimeout(1000)
-
-    // 5. Tier 2 - Orientasi Bakat (Forced Ranking)
-    const karsaItem = page.locator('text=/Karsa/i')
-    const ciptaItem = page.locator('text=/Cipta/i')
-    const rasaItem = page.locator('text=/Rasa/i')
-
-    await expect(karsaItem.first()).toBeVisible({ timeout: 10000 })
-    await karsaItem.first().click()
-    await ciptaItem.first().click()
-    await rasaItem.first().click()
-    await page.waitForTimeout(500)
-
-    const t2Btn = page.locator('button:has-text("Simpan & Lihat Hasil Awal")')
-    await expect(t2Btn).toBeEnabled({ timeout: 5000 })
-    await t2Btn.click()
-
-    // 6. Tier 2 Teaser Card & Big CTA Container Button
-    const bigCtaBtn = page.locator('button:has-text("Lengkapi Profil & Lanjutkan")')
-    await expect(bigCtaBtn).toBeVisible({ timeout: 10000 })
-
-    // Verify 6 Domain Bar Graph is visible on Teaser Card
-    const domainHeader = page.locator('text="Pemetaan 6 Kategori Bakat"')
-    await expect(domainHeader).toBeVisible({ timeout: 5000 })
-
-    await bigCtaBtn.click()
-
-    // 7. Profile Gate Boundary Modal
-    const profileModalTitle = page.locator('text=/Lengkapi Profil/i')
-    await expect(profileModalTitle.first()).toBeVisible({ timeout: 10000 })
+    // The anonymous session opens the profile gate automatically.
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('Pemetaan 6 Kategori Bakat', { exact: true })).toBeVisible()
     await page.fill('#subjectName', 'Playwright Tester v0.3')
     await page.fill('#ageVal', '25')
 
@@ -98,7 +60,7 @@ test.describe('TB40 Frontend E2E - v0.3 Multi-Step Adaptive Flow', () => {
             nextBtn.click()
           ])
         } catch (e) {
-          console.log(`Evaluate iteration ${i} failed or timed out:`, (e as Error).message?.substring(0, 100))
+          console.log(`Evaluate iteration ${i} failed or timed out:`, String(e).substring(0, 100))
         }
         await page.waitForTimeout(800)
       } else {

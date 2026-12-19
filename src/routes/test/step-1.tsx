@@ -1,101 +1,79 @@
 import { useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/slider'
-import { ArrowRight, Loader2 } from 'lucide-react'
-import { evaluateStep } from '@/lib/api-client'
+import { isRanking, storeRanking } from '@/lib/social-energy'
+import type { Ego } from '@/lib/social-energy'
 import { useWizardContext } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test/step-1')({
-  component: Step1Tier1,
+  component: EgoRanking,
 })
 
-function Step1Tier1() {
+function EgoRanking() {
   const navigate = useNavigate()
-  const {
-    submissionId, submission, setSubmission,
-    submitting, setSubmitting, setIsOffline,
-    setLastSavedTimestamp, sequenceNumberRef,
-  } = useWizardContext()
-
-  const [introvertVal, setIntrovertVal] = useState<number>(
-    submission?.answers?.tier_1?.introvert ?? 50
-  )
-  const [extrovertVal, setExtrovertVal] = useState<number>(
-    submission?.answers?.tier_1?.extrovert ?? 50
-  )
-
-  const handleIntrovertChange = (val: number) => {
-    setIntrovertVal(val)
-    setExtrovertVal(100 - val)
-  }
-
-  const handleSubmit = async () => {
-    if (!submissionId) return
-    setSubmitting(true)
-    try {
-      const nextSeq = sequenceNumberRef.current + 1
-      const res = await evaluateStep(submissionId, {
-        sequence_number: nextSeq,
-        answers: { tier_1: { introvert: introvertVal, extrovert: extrovertVal } },
-      })
-      if (res.saved) {
-        sequenceNumberRef.current = res.sequence_number || nextSeq
-        setLastSavedTimestamp(new Date().toLocaleTimeString())
-        setSubmission((prev: any) => ({ ...prev, ...res }))
-        navigate({ to: '/test/step-2', search: { id: submissionId } })
-      } else if (res.status === 409) {
-        sequenceNumberRef.current = res.current_sequence || sequenceNumberRef.current
-      }
-    } catch (err) {
-      console.error('Tier 1 save error:', err)
-      setIsOffline(true)
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
+  const { submissionId, submission, ranking, setRanking } = useWizardContext()
+  const [order, setOrder] = useState<Ego[]>(ranking ?? [])
   const isChild = submission?.type === 'tb40anak'
+
+  function proceed() {
+    if (!submissionId || !isRanking(order)) return
+    storeRanking(submissionId, order)
+    setRanking(order)
+    void navigate({ to: '/test/step-2', search: { id: submissionId } })
+  }
+
+  const options: { key: Ego; label: string; desc: string }[] = [
+    {
+      key: 'karsa',
+      label: isChild ? 'Suka Bergerak & Bekerja Nyata ⚡' : 'Fisik · Karsa (Aksi, Eksekusi & Pekerja Keras ⚡)',
+      desc: isChild ? 'Senang langsung mencoba, menyelesaikan tugas, dan aktif bergerak.' : 'Sektor penggerak utama, berfokus pada aksi cepat, hasil nyata, dan penyelesaian tugas.',
+    },
+    {
+      key: 'cipta',
+      label: isChild ? 'Suka Berpikir & Menemukan Ide 💡' : 'Akal · Cipta (Gagasan, Analisis & Logika 💡)',
+      desc: isChild ? 'Senang penasaran, membaca, menggambar ide, dan memecahkan teka-teki.' : 'Suka berpikir mendalam, menganalisis data, dan menciptakan ide.',
+    },
+    {
+      key: 'rasa',
+      label: isChild ? 'Suka Berteman & Membantu Teman ❤️' : 'Hati · Rasa (Perasaan, Empati & Pelayanan ❤️)',
+      desc: isChild ? 'Senang berbagi, mendengarkan cerita teman, dan peduli dengan sesama.' : 'Sensitif terhadap perasaan orang lain, senang membantu, dan membina hubungan.',
+    },
+  ]
 
   return (
     <div className="w-full bg-card/90 border border-border rounded-2xl p-6 sm:p-8 shadow-xl">
-      <div className="mb-6">
-        <span className="text-xs font-bold text-primary uppercase tracking-wider">Tier 1: Energi Sosial</span>
-        <h2 className="text-2xl font-bold text-foreground mt-1">
-          {isChild ? 'Gaya Mengisi Energi Diri (Menyendiri vs Ramai-Ramai)' : 'Alokasi Energi Sosial (Introvert vs Extrovert)'}
-        </h2>
-        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
-          {isChild ? 'Mana yang lebih membuatmu bersemangat & ceria? Geser slider untuk membagi kebiasaanmu!' : 'Tentukan pembagian persen kecenderungan energi sosial Anda. Total alokasi harus berjumlah 100%.'}
-        </p>
+      <h2 className="text-2xl font-bold">
+        {isChild ? 'Urutan Kebiasaan & Bakat Kesukaanmu' : 'Urutkan Fisik, Akal, dan Hati'}
+      </h2>
+      <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+        {isChild ? 'Pilih ketiganya, mulai dari yang paling kamu suka. Ketuk lagi untuk membatalkan.'
+          : 'Pilih ketiga unsur mulai dari yang paling menggambarkan diri Anda. Pilih kembali untuk membatalkan.'}
+      </p>
+      <div className="space-y-3 my-6">
+        {options.map(({ key, label, desc }) => {
+          const rank = order.indexOf(key) + 1
+          return (
+            <button type="button" key={key} aria-pressed={rank > 0}
+              onClick={() => setOrder(rank ? order.filter(item => item !== key) : [...order, key])}
+              className={`w-full p-4 rounded-xl border cursor-pointer flex items-start gap-4 text-left focus-visible:ring-2 focus-visible:ring-ring ${
+                rank ? 'bg-primary/10 border-primary/60 shadow-md' : 'bg-muted/40 border-border hover:border-primary'
+              }`}>
+              <span className={`size-8 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
+                rank ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+              }`}>
+                {rank ? `#${rank}` : '+'}
+              </span>
+              <span>
+                <span className="block font-semibold text-sm">{label}</span>
+                <span className="block text-xs text-muted-foreground mt-1">{desc}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
-
-      <div className="grid grid-cols-2 gap-4 mb-8">
-        <div className="p-4 rounded-xl bg-muted/60 border border-border text-center">
-          <span className="text-xs text-muted-foreground block mb-1">
-            {isChild ? 'Suka Menyendiri 🌿' : 'Introvert (Menyendiri/Internal)'}
-          </span>
-          <span className="text-3xl font-extrabold text-primary">{introvertVal}%</span>
-        </div>
-        <div className="p-4 rounded-xl bg-muted/60 border border-border text-center">
-          <span className="text-xs text-muted-foreground block mb-1">
-            {isChild ? 'Suka Ramai-Ramai 🎉' : 'Extrovert (Berinteraksi/Eksternal)'}
-          </span>
-          <span className="text-3xl font-extrabold text-accent">{extrovertVal}%</span>
-        </div>
-      </div>
-
-      <div className="space-y-4 mb-8">
-        <div className="flex justify-between text-xs text-muted-foreground font-semibold">
-          <span>{isChild ? 'Fokus Sendiri' : '100% Introvert'}</span>
-          <span>50% / 50%</span>
-          <span>{isChild ? 'Main Bersama' : '100% Extrovert'}</span>
-        </div>
-        <Slider value={[introvertVal]} onValueChange={(val) => handleIntrovertChange(val[0])} min={0} max={100} step={5} className="py-4" />
-      </div>
-
-      <Button onClick={handleSubmit} disabled={submitting}
-        className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-6 text-base shadow-lg shadow-primary/20">
-        {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Simpan & Lanjutkan <ArrowRight className="w-5 h-5 ml-2" /></>}
+      <Button onClick={proceed} disabled={!isRanking(order)} className="w-full font-bold py-6 text-base">
+        Lanjut ke Energi Sosial <ArrowRight />
       </Button>
     </div>
   )

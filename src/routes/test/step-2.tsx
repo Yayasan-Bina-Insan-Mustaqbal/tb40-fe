@@ -1,89 +1,111 @@
 import { useState } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Button } from '@/components/ui/button'
+import { createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, Loader2, BookOpen, Heart, Sparkles } from 'lucide-react'
-import { evaluateStep } from '@/lib/api-client'
+import { ButterflyChart } from '@/components/butterfly-chart'
+import { Button } from '@/components/ui/button'
+import { evaluateStep, submissionError } from '@/lib/api-client'
+import { storeRanking } from '@/lib/social-energy'
 import { useWizardContext } from '@/lib/wizard-context'
 
 export const Route = createFileRoute('/test/step-2')({
-  component: Step2Tier2,
+  component: SocialEnergy,
 })
 
-function Step2Tier2() {
-  const navigate = useNavigate()
+function SocialEnergy() {
   const {
-    submissionId, submission, setSubmission,
-    submitting, setSubmitting, setIsOffline,
-    setLastSavedTimestamp, sequenceNumberRef, setProfileModalOpen,
+    submissionId, submission, setSubmission, ranking, currentTier, setSchema,
+    submitting, setSubmitting, setLastSavedTimestamp, sequenceNumberRef,
   } = useWizardContext()
-
-  const [forcedRanking, setForcedRanking] = useState<string[]>(
-    (() => {
-      const t2 = submission?.answers?.tier_2
-      if (!t2) return []
-      return Array.isArray(t2) ? t2 : (t2.order || [])
-    })()
+  const saved: unknown = submission?.answers?.tier_1?.introvert
+  const [introvert, setIntrovert] = useState<number | null>(
+    typeof saved === 'number' && saved >= 0 && saved <= 100 ? saved : null,
   )
+  const [error, setError] = useState('')
+  const isChild = submission?.type === 'tb40anak'
 
-  const toggleRankingItem = (itemKey: string) => {
-    if (forcedRanking.includes(itemKey)) {
-      setForcedRanking(forcedRanking.filter((k) => k !== itemKey))
-    } else if (forcedRanking.length < 3) {
-      setForcedRanking([...forcedRanking, itemKey])
-    }
-  }
-
-  const handleSubmit = async () => {
-    if (!submissionId || forcedRanking.length !== 3) return
+  async function handleSubmit() {
+    if (!submissionId || !ranking || introvert === null || submitting) return
     setSubmitting(true)
+    setError('')
     try {
-      const nextSeq = sequenceNumberRef.current + 1
-      const res = await evaluateStep(submissionId, {
-        sequence_number: nextSeq,
-        answers: { tier_2: forcedRanking },
-      })
-      if (res.saved) {
-        sequenceNumberRef.current = res.sequence_number || nextSeq
-        setLastSavedTimestamp(new Date().toLocaleTimeString())
-        setSubmission((prev: any) => ({ ...prev, ...res }))
-        navigate({ to: '/test/step-3', search: { id: submissionId } })
-      } else if (res.status === 409) {
-        sequenceNumberRef.current = res.current_sequence || sequenceNumberRef.current
+      // v0.3 merges answers before evaluation. Leave a resumed tier_1 intact
+      // unless the participant explicitly changed their allocation.
+      const answers = {
+        ...(introvert === saved ? {} : { tier_1: { introvert, extrovert: 100 - introvert } }),
+        tier_2: ranking,
       }
-    } catch (err) {
-      console.error('Tier 2 save error:', err)
-      setIsOffline(true)
+      const nextSeq = sequenceNumberRef.current + 1
+      const res = await evaluateStep(submissionId, { sequence_number: nextSeq, answers })
+      if (!res.saved || !res.next_tier) {
+        setError(res.status === 409 ? 'Sesi berubah di tab lain. Muat ulang sebelum melanjutkan.' : submissionError(res))
+        return
+      }
+      sequenceNumberRef.current = res.sequence_number ?? nextSeq
+      setLastSavedTimestamp(new Date().toLocaleTimeString())
+      setSchema(res)
+      setSubmission(prev => ({ ...prev, ...res, answers: { ...prev?.answers, ...answers } }))
+      storeRanking(submissionId, null)
     } finally {
       setSubmitting(false)
     }
   }
 
-  const isChild = submission?.type === 'tb40anak'
-  const isProfileRequired = submission?.next_tier === 'profile_required'
+  if (currentTier === 'profile_required') return <ProfilePreview />
+  if (!ranking) return null
 
-  const orientationOptions = [
-    {
-      key: 'karsa',
-      label: isChild ? 'Suka Bergerak & Bekerja Nyata ⚡' : 'Karsa (Aksi, Eksekusi & Pekerja Keras ⚡)',
-      desc: isChild ? 'Senang langsung mencoba, menyelesaikan tugas, dan aktif bergerak.' : 'Sektor penggerak utama, berfokus pada aksi cepat, hasil nyata, dan penyelesaian tugas.',
-    },
-    {
-      key: 'cipta',
-      label: isChild ? 'Suka Berpikir & Menemukan Ide 💡' : 'Cipta (Gagasan, Analisis & Logika 💡)',
-      desc: isChild ? 'Senang penasaran, membaca, menggambar ide, dan memecahkan teka-teki.' : 'Suka berpikir mendalam, menganalisis data, dan menciptakan ide.',
-    },
-    {
-      key: 'rasa',
-      label: isChild ? 'Suka Berteman & Membantu Teman ❤️' : 'Rasa (Perasaan, Empati & Pelayanan ❤️)',
-      desc: isChild ? 'Senang berbagi, mendengarkan cerita teman, dan peduli dengan sesama.' : 'Sensitif terhadap perasaan orang lain, senang membantu, dan membina hubungan.',
-    },
-  ]
+  const valueText = introvert === null ? 'Geser untuk memilih'
+    : isChild ? `Sendiri ${introvert}%, bersama teman ${100 - introvert}%`
+    : `Introvert ${introvert}%, Ekstrovert ${100 - introvert}%`
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full bg-card/90 border border-border rounded-2xl p-4 sm:p-8 shadow-xl space-y-5">
+      <div>
+        <h2 className="text-2xl font-bold">
+          {isChild ? 'Gaya Mengisi Energi Diri (Menyendiri vs Ramai-Ramai)' : 'Energi Sosial'}
+        </h2>
+        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+          {isChild ? 'Mana yang lebih membuatmu bersemangat & ceria? Geser slider untuk membagi kebiasaanmu!'
+            : 'Geser ke arah yang paling sesuai dengan cara Anda mengisi energi.'}
+        </p>
+      </div>
+      <ButterflyChart order={ranking} introvert={introvert} />
+      <div>
+        <div className="grid grid-cols-2 gap-4 text-sm font-semibold" id="energy-ends">
+          <span>{isChild ? 'Suka Menyendiri 🌿' : 'Introvert · isi energi saat sendiri'}</span>
+          <span className="text-right">{isChild ? 'Suka Ramai-Ramai 🎉' : 'Ekstrovert · isi energi saat bersama orang'}</span>
+        </div>
+        <div className="relative flex items-center">
+          <input type="range" min={0} max={100} step={5} value={100 - (introvert ?? 50)}
+            onChange={event => setIntrovert(100 - event.currentTarget.valueAsNumber)}
+            aria-label={isChild ? 'Gaya mengisi energi diri' : 'Energi sosial'}
+            aria-describedby="energy-ends" aria-valuetext={valueText} disabled={submitting}
+            className={`w-full h-12 cursor-pointer accent-primary focus-visible:outline-ring ${introvert === null ? 'opacity-50 focus-visible:opacity-100' : ''}`} />
+          {introvert === null && (
+            <span aria-hidden="true" className="absolute inset-0 flex justify-center items-center gap-7 text-3xl text-primary pointer-events-none motion-safe:animate-pulse">
+              <span>‹</span><span>›</span>
+            </span>
+          )}
+        </div>
+        <p className="text-sm text-center font-semibold">{valueText}</p>
+      </div>
+      <Button variant="outline" className="w-full" onClick={() => setIntrovert(50)} disabled={submitting}>
+        Pilih seimbang (50%)
+      </Button>
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <Button onClick={handleSubmit} disabled={submitting || introvert === null}
+        className="w-full font-bold py-6 text-base">
+        {submitting ? <><Loader2 className="motion-safe:animate-spin" /> Menyimpan…</> : <>Simpan & Lanjutkan <ArrowRight /></>}
+      </Button>
+    </div>
+  )
+}
 
+function ProfilePreview() {
+  const { submission, setProfileModalOpen } = useWizardContext()
+  return (
+    <div className="w-full space-y-6">
       {/* Halfway Teaser Report (if profile required) */}
-      {isProfileRequired && submission.halfway_report?.preliminary_results && (
+      {submission?.halfway_report?.preliminary_results && (
         <div className="bg-gradient-to-r from-primary/10 via-accent/10 to-card/10 border border-primary/40 rounded-2xl p-6 sm:p-8 backdrop-blur-md shadow-2xl space-y-6">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-primary uppercase tracking-wider">Hasil Awal Sementara (50%)</span>
@@ -120,7 +142,7 @@ function Step2Tier2() {
             <div className="space-y-3 pt-2">
               <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Pemetaan 6 Kategori Bakat</h4>
               <div className="space-y-2">
-                {submission.halfway_report.preliminary_results.ranked_categories.map((cat: any, i: number) => (
+                {submission.halfway_report.preliminary_results.ranked_categories.map((cat: { id?: string; name: string; score: number }, i: number) => (
                   <div key={cat.id || i} className="space-y-1">
                     <div className="flex justify-between text-xs font-semibold">
                       <span className="text-foreground">#{i + 1} {cat.name}</span>
@@ -137,59 +159,15 @@ function Step2Tier2() {
         </div>
       )}
 
-      {/* Tier 2 Forced Ranking Form */}
-      <div className="bg-card/90 border border-border rounded-2xl p-6 sm:p-8 shadow-xl">
-        <div className="mb-6">
-          <span className="text-xs font-bold text-primary uppercase tracking-wider">Orientasi Bakat Utama</span>
-          <h2 className="text-2xl font-bold text-foreground mt-1">
-            {isChild ? 'Urutan Kebiasaan & Bakat Kesukaanmu' : 'Pemeringkatan Orientasi Bakat Utama'}
-          </h2>
-          <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
-            Pilih urutan 1, 2, dan 3 dari kelompok aktivitas di bawah ini yang paling menggambarkan diri Anda.
-          </p>
+      <div className="p-6 rounded-2xl bg-gradient-to-r from-primary/20 via-accent/20 to-accent/20 border-2 border-primary/50 backdrop-blur-md text-center shadow-2xl space-y-3 mb-6">
+        <div className="w-12 h-12 mx-auto rounded-2xl bg-primary/20 border border-primary/30 text-primary flex items-center justify-center">
+          <Sparkles className="w-6 h-6" />
         </div>
-
-        <div className="space-y-3 mb-8">
-          {orientationOptions.map((item) => {
-            const rankIndex = forcedRanking.indexOf(item.key)
-            const isSelected = rankIndex !== -1
-            return (
-              <div key={item.key} onClick={() => toggleRankingItem(item.key)}
-                className={`p-4 rounded-xl border transition-all cursor-pointer flex items-start gap-4 ${
-                  isSelected ? 'bg-primary/10 border-primary/60 text-foreground shadow-md' : 'bg-muted/40 border-border hover:border-border text-muted-foreground'
-                }`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
-                  isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                }`}>
-                  {isSelected ? `#${rankIndex + 1}` : '+'}
-                </div>
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">{item.label}</h4>
-                  <p className="text-xs text-muted-foreground mt-1">{item.desc}</p>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        {/* CTA for profile completion if needed */}
-        {isProfileRequired && (
-          <div className="p-6 rounded-2xl bg-gradient-to-r from-primary/20 via-accent/20 to-accent/20 border-2 border-primary/50 backdrop-blur-md text-center shadow-2xl space-y-3 mb-6">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-primary/20 border border-primary/30 text-primary flex items-center justify-center">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-extrabold text-foreground">Ingin Analisis Pendalaman 18 Indikator?</h3>
-            <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Lengkapi profil Anda untuk membuka pertanyaan pendalaman dan menghasilkan peta bakat presisi penuh.
-            </p>
-            <Button onClick={() => setProfileModalOpen(true)}>Lengkapi Profil</Button>
-          </div>
-        )}
-
-        <Button onClick={handleSubmit} disabled={submitting || forcedRanking.length !== 3}
-          className="w-full bg-primary hover:bg-primary text-primary-foreground font-bold py-6 text-base shadow-lg shadow-primary/20">
-          {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Simpan & Lihat Hasil Awal <ArrowRight className="w-5 h-5 ml-2" /></>}
-        </Button>
+        <h3 className="text-lg font-extrabold text-foreground">Ingin Analisis Pendalaman 18 Indikator?</h3>
+        <p className="text-xs text-muted-foreground max-w-md mx-auto">
+          Lengkapi profil Anda untuk membuka pertanyaan pendalaman dan menghasilkan peta bakat presisi penuh.
+        </p>
+        <Button onClick={() => setProfileModalOpen(true)}>Lengkapi Profil</Button>
       </div>
     </div>
   )

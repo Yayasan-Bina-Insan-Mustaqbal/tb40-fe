@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react'
 
+import type { Ranking } from './social-energy'
+
 export interface WizardSubmission {
   id?: string
   type?: string
@@ -23,6 +25,8 @@ export interface WizardSubmission {
 
 export interface WizardContextType {
   submissionId: string | null
+  ranking: Ranking | null
+  setRanking: (order: Ranking) => void
   submission: WizardSubmission | null
   setSubmission: React.Dispatch<React.SetStateAction<WizardSubmission | null>>
   schema: any
